@@ -1,0 +1,18 @@
+[package]
+name = "mavinator-cli"
+description = "Kommandozeilen-Werkzeug für mavinator-Tresore"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "mavinator"
+path = "src/main.rs"
+
+[dependencies]
+mavinator-core.workspace = true
+mavinator-tpm.workspace = true
+clap.workspace = true
+rpassword.workspace = true
+zeroize.workspace = true

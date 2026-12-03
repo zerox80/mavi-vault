@@ -1,0 +1,15 @@
+[package]
+name = "mavinator-tpm"
+description = "TPM-2.0-Schlüssel-Slot (Linux) für mavinator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mavinator-core.workspace = true
+sha2.workspace = true
+zeroize.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tss-esapi.workspace = true
