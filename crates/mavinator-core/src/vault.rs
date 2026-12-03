@@ -137,7 +137,7 @@ fn unlock_master(header: &Header, vault_id: &[u8], how: Unlock<'_>) -> Result<Ke
                 match sealer.unseal(sealed, pin) {
                     Ok(kek) => match try_slot(slot, &kek) {
                         Ok(k) => return Ok(k),
-                        Err(_) => result = Err(Error::corrupt("Hardware-Slot entsiegelt, aber Schlüssel passt nicht")),
+                        Err(_) => result = Err(Error::corrupt("hardware slot unsealed, but the key does not match")),
                     },
                     // A slot from another device (e.g. after restoring a backup): try the next one.
                     Err(SealError::WrongDevice) => {}
@@ -167,7 +167,7 @@ impl Vault {
             slots: Vec::new(),
         };
         let rk = RecoveryKey::generate()?;
-        let slot = recovery_slot(&header, &vault_id, &master, &rk, "Wiederherstellungsschlüssel")?;
+        let slot = recovery_slot(&header, &vault_id, &master, &rk, "Recovery key")?;
         header.slots.push(slot);
         let (index_key, blob_key) = derive_keys(&master, &vault_id);
         let vault = Vault {
@@ -263,7 +263,7 @@ impl Vault {
         let portable_left = self.header.slots.iter().enumerate().filter(|(i, s)| *i != pos && s.kind.is_portable()).count();
         if portable_left == 0 {
             return Err(Error::Policy(
-                "Das ist der letzte Wiederherstellungsschlüssel bzw. die letzte Passphrase. Ohne ihn wäre der Tresor nach einem Geräteverlust oder Reset verloren. Lege zuerst einen neuen an.".into(),
+                "This is the last recovery key or password. Without it, the vault would be lost after a device loss or reset. Create a new one first.".into(),
             ));
         }
         let removed = self.header.slots.remove(pos);
@@ -418,13 +418,13 @@ impl Vault {
             None if p.is_empty() => return Err(Error::IsDir(p.to_owned())),
             None => return Err(Error::NotFound(p.to_owned())),
         };
-        let id: BlobId = hex::decode(blob_hex).ok().and_then(|v| v.try_into().ok()).ok_or_else(|| Error::corrupt("Blob-Id"))?;
+        let id: BlobId = hex::decode(blob_hex).ok().and_then(|v| v.try_into().ok()).ok_or_else(|| Error::corrupt("blob id"))?;
         Ok((size, id, blob_hex))
     }
 
     fn missing_blob(p: &str) -> impl Fn(io::Error) -> Error + '_ {
         move |e| match e.kind() {
-            io::ErrorKind::NotFound => Error::corrupt(format!("Datenblock für {p} fehlt")),
+            io::ErrorKind::NotFound => Error::corrupt(format!("data block for {p} is missing")),
             _ => e.into(),
         }
     }
@@ -436,7 +436,7 @@ impl Vault {
         let (mut src, len) = self.storage.open(&blob::storage_path(blob_hex)).map_err(Self::missing_blob(&p))?;
         let n = blob::decrypt(&self.blob_key, &id, &mut src, len, dst)?;
         if n != size {
-            return Err(Error::corrupt(format!("Größe von {p} passt nicht zum Index")));
+            return Err(Error::corrupt(format!("size of {p} does not match the index")));
         }
         Ok(n)
     }

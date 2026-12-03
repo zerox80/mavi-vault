@@ -1,6 +1,6 @@
-//! Dateimanager legen Vorschaubilder unverschlüsselt in `~/.cache/thumbnails` ab, benannt nach
-//! dem MD5 der Datei-URI (freedesktop.org Thumbnail Managing Standard). Beim Sperren löschen wir
-//! die Vorschaubilder aller Dateien, die über das Laufwerk sichtbar waren.
+//! File managers store thumbnails unencrypted in `~/.cache/thumbnails`, named after the MD5 of
+//! the file URI (freedesktop.org Thumbnail Managing Standard). On lock we delete the thumbnails
+//! of all files that were visible through the drive.
 
 use std::path::{Path, PathBuf};
 
@@ -13,7 +13,7 @@ fn cache_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache"))
 }
 
-/// `file://`-URI wie GLibs `g_filename_to_uri` (danach richten sich die Vorschaubild-Namen).
+/// `file://` URI like GLib's `g_filename_to_uri` (the thumbnail names are derived from it).
 pub(crate) fn file_uri(path: &Path) -> String {
     use std::os::unix::ffi::OsStrExt;
     let mut s = String::from("file://");
@@ -30,7 +30,7 @@ pub(crate) fn file_uri(path: &Path) -> String {
 pub(crate) fn forget(mountpoint: &Path, rel_paths: impl IntoIterator<Item = String>) {
     let Some(root) = cache_dir().map(|c| c.join("thumbnails")) else { return };
     let Ok(top) = std::fs::read_dir(&root) else { return };
-    // normal/, large/, x-large/, xx-large/ und fail/<programm>/
+    // normal/, large/, x-large/, xx-large/ and fail/<program>/
     let mut dirs = Vec::new();
     for e in top.flatten() {
         if e.file_name() == "fail" {

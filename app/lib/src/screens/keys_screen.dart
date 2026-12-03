@@ -5,7 +5,7 @@ import '../rust/api/vault.dart';
 import '../ui.dart';
 import 'recovery_screen.dart';
 
-/// Schlüssel-Slots eines entsperrten Tresors: Passwort, TPM, Wiederherstellungsschlüssel.
+/// Key slots of an unlocked vault: password, TPM, recovery key.
 class KeysScreen extends StatefulWidget {
   const KeysScreen({super.key, required this.vault, required this.name});
 
@@ -42,37 +42,37 @@ class _KeysScreenState extends State<KeysScreen> {
   }
 
   Future<void> _addPassword({SlotInfo? replacing}) async {
-    final pw = await _askSecret(isPin: false, title: replacing == null ? 'Passwort hinzufügen' : 'Passwort ändern');
+    final pw = await _askSecret(isPin: false, title: replacing == null ? 'Add password' : 'Change password');
     if (pw == null || !mounted) return;
-    final ok = await runBusy(context, 'Passwort wird gespeichert …', () async {
+    final ok = await runBusy(context, 'Saving password…', () async {
       await vault.addPassword(password: pw);
       if (replacing != null) await vault.removeSlot(id: replacing.id);
       return true;
     });
     await _load();
-    if (ok == true && mounted) showMessage(context, replacing == null ? 'Passwort hinzugefügt.' : 'Passwort geändert.');
+    if (ok == true && mounted) showMessage(context, replacing == null ? 'Password added.' : 'Password changed.');
   }
 
   Future<void> _addTpm() async {
     final pin = await _askTpmPin();
     if (pin == null || !mounted) return;
-    final ok = await runBusy(context, 'TPM-Schlüssel wird angelegt …', () async {
+    final ok = await runBusy(context, 'Creating TPM key…', () async {
       await vault.addTpm(pin: pin.isEmpty ? null : pin);
       return true;
     });
     await _load();
-    if (ok == true && mounted) showMessage(context, 'Dieses Gerät kann den Tresor jetzt mit dem TPM öffnen.');
+    if (ok == true && mounted) showMessage(context, 'This device can now open the vault with its TPM.');
   }
 
   Future<void> _newRecovery() async {
     final go = await confirm(
       context,
-      title: 'Neuen Wiederherstellungsschlüssel erzeugen?',
-      message: 'Du bekommst 24 neue Wörter. Der bisherige Schlüssel bleibt gültig, bis du ihn hier entfernst.',
-      action: 'Erzeugen',
+      title: 'Create a new recovery key?',
+      message: 'You get 24 new words. The current key stays valid until you remove it here.',
+      action: 'Create',
     );
     if (!go || !mounted) return;
-    final words = await runBusy(context, 'Schlüssel wird erzeugt …', () => vault.newRecoveryKey());
+    final words = await runBusy(context, 'Creating key…', () => vault.newRecoveryKey());
     if (words == null || !mounted) return;
     await Navigator.push(
       context,
@@ -84,14 +84,14 @@ class _KeysScreenState extends State<KeysScreen> {
   Future<void> _remove(SlotInfo s) async {
     final ok = await confirm(
       context,
-      title: '${_title(s)} entfernen?',
-      message: 'Danach lässt sich der Tresor damit nicht mehr öffnen. '
-          'Alte Kopien des Tresor-Ordners (Backups) behalten ihre damaligen Schlüssel.',
-      action: 'Entfernen',
+      title: 'Remove "${_title(s)}"?',
+      message: 'The vault can no longer be opened with it afterwards. '
+          'Old copies of the vault folder (backups) keep the keys they had back then.',
+      action: 'Remove',
       destructive: true,
     );
     if (!ok || !mounted) return;
-    await runBusy(context, 'Wird entfernt …', () => vault.removeSlot(id: s.id));
+    await runBusy(context, 'Removing…', () => vault.removeSlot(id: s.id));
     await _load();
   }
 
@@ -108,12 +108,12 @@ class _KeysScreenState extends State<KeysScreen> {
           child: Form(key: form, child: NewSecretFields(first: a, second: b, isPin: isPin, autofocus: true)),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
             onPressed: () {
               if (form.currentState!.validate()) Navigator.pop(ctx, a.text);
             },
-            child: const Text('Speichern'),
+            child: const Text('Save'),
           ),
         ],
       ),
@@ -123,7 +123,7 @@ class _KeysScreenState extends State<KeysScreen> {
     });
   }
 
-  /// Gibt die PIN zurück, `''` für „ohne PIN“, `null` bei Abbruch.
+  /// Returns the PIN, `''` for "no PIN", `null` on cancel.
   Future<String?> _askTpmPin() {
     final a = TextEditingController();
     final b = TextEditingController();
@@ -133,7 +133,7 @@ class _KeysScreenState extends State<KeysScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('TPM dieses Geräts hinzufügen'),
+          title: const Text("Add this device's TPM"),
           content: SizedBox(
             width: 420,
             child: Form(
@@ -143,20 +143,20 @@ class _KeysScreenState extends State<KeysScreen> {
                   contentPadding: EdgeInsets.zero,
                   value: withPin,
                   onChanged: (v) => setLocal(() => withPin = v),
-                  title: const Text('PIN verlangen (empfohlen)'),
+                  title: const Text('Require PIN (recommended)'),
                 ),
                 if (withPin) NewSecretFields(first: a, second: b, isPin: true, autofocus: true),
               ]),
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
             FilledButton(
               onPressed: () {
                 if (!withPin) return Navigator.pop(ctx, '');
                 if (form.currentState!.validate()) Navigator.pop(ctx, a.text);
               },
-              child: const Text('Hinzufügen'),
+              child: const Text('Add'),
             ),
           ],
         ),
@@ -168,10 +168,10 @@ class _KeysScreenState extends State<KeysScreen> {
   }
 
   static String _title(SlotInfo s) => switch (s.slotType) {
-        SlotType.password => 'Passwort',
-        SlotType.recovery => 'Wiederherstellungsschlüssel',
+        SlotType.password => 'Password',
+        SlotType.recovery => 'Recovery key',
         SlotType.tpm => 'TPM ${s.label}',
-        SlotType.otherHardware => 'Geräteschlüssel ${s.label}',
+        SlotType.otherHardware => 'Device key ${s.label}',
       };
 
   static IconData _icon(SlotInfo s) => switch (s.slotType) {
@@ -188,7 +188,7 @@ class _KeysScreenState extends State<KeysScreen> {
     final hasOwnTpm = info?.slots.any((s) => s.slotType == SlotType.tpm && s.thisDevice) ?? false;
     final tpmUsable = _tpm?.usable ?? false;
     return Scaffold(
-      appBar: AppBar(title: const Text('Schlüssel')),
+      appBar: AppBar(title: const Text('Keys')),
       body: _error != null
           ? Center(child: Text(errorText(_error!)))
           : info == null
@@ -202,9 +202,9 @@ class _KeysScreenState extends State<KeysScreen> {
                         Padding(
                           padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
                           child: Text(
-                            'Jeder dieser Schlüssel öffnet den Tresor für sich allein. '
-                            'Mindestens ein Passwort oder Wiederherstellungsschlüssel bleibt immer erhalten, '
-                            'damit der Tresor auch ohne dieses Gerät zu öffnen ist.',
+                            'Each of these keys opens the vault on its own. '
+                            'At least one password or recovery key always remains, '
+                            'so the vault can be opened without this device too.',
                             style: t.bodyMedium,
                           ),
                         ),
@@ -215,13 +215,13 @@ class _KeysScreenState extends State<KeysScreen> {
                                 leading: Icon(_icon(s)),
                                 title: Text(_title(s)),
                                 subtitle: Text([
-                                  'angelegt ${formatDate(fromUnix(s.created))}',
+                                  'created ${formatDate(fromUnix(s.created))}',
                                   if (s.slotType == SlotType.tpm || s.slotType == SlotType.otherHardware)
-                                    s.needsPin ? 'mit PIN' : 'ohne PIN',
-                                  if (s.thisDevice) 'dieses Gerät',
+                                    s.needsPin ? 'with PIN' : 'without PIN',
+                                  if (s.thisDevice) 'this device',
                                 ].join(' · ')),
                                 trailing: PopupMenuButton<String>(
-                                  tooltip: 'Aktionen',
+                                  tooltip: 'Actions',
                                   onSelected: (v) => switch (v) {
                                     'change' => _addPassword(replacing: s),
                                     'remove' => _remove(s),
@@ -229,8 +229,8 @@ class _KeysScreenState extends State<KeysScreen> {
                                   },
                                   itemBuilder: (_) => [
                                     if (s.slotType == SlotType.password)
-                                      const PopupMenuItem(value: 'change', child: Text('Ändern …')),
-                                    const PopupMenuItem(value: 'remove', child: Text('Entfernen …')),
+                                      const PopupMenuItem(value: 'change', child: Text('Change…')),
+                                    const PopupMenuItem(value: 'remove', child: Text('Remove…')),
                                   ],
                                 ),
                               ),
@@ -241,17 +241,17 @@ class _KeysScreenState extends State<KeysScreen> {
                           OutlinedButton.icon(
                             onPressed: () => _addPassword(),
                             icon: const Icon(Icons.password),
-                            label: const Text('Passwort hinzufügen'),
+                            label: const Text('Add password'),
                           ),
                           OutlinedButton.icon(
                             onPressed: tpmUsable && !hasOwnTpm ? _addTpm : null,
                             icon: const Icon(Icons.memory),
-                            label: const Text('TPM dieses Geräts hinzufügen'),
+                            label: const Text("Add this device's TPM"),
                           ),
                           OutlinedButton.icon(
                             onPressed: _newRecovery,
                             icon: const Icon(Icons.key),
-                            label: const Text('Neuer Wiederherstellungsschlüssel'),
+                            label: const Text('New recovery key'),
                           ),
                         ]),
                         if (_tpm != null && !tpmUsable)

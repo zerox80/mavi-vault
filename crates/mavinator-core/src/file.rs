@@ -30,7 +30,7 @@ impl FileReader {
         src.read_exact_at(0, &mut hdr)?;
         blob::check_header(&hdr, &id)?;
         if layout.size != expected_size {
-            return Err(Error::corrupt("Größe passt nicht zum Index"));
+            return Err(Error::corrupt("size does not match the index"));
         }
         Ok(FileReader { src, key, id, layout, cached: None })
     }
@@ -64,7 +64,7 @@ impl FileReader {
             let chunk = &self.cached.as_ref().expect("loaded").1;
             let within = (pos - i * CHUNK as u64) as usize;
             if within >= chunk.len() {
-                return Err(Error::corrupt("Datenblock kürzer als erwartet"));
+                return Err(Error::corrupt("data block shorter than expected"));
             }
             let n = (chunk.len() - within).min(buf.len() - done);
             buf[done..done + n].copy_from_slice(&chunk[within..within + n]);

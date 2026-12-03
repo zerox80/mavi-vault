@@ -1,16 +1,16 @@
 //! # mavinator-mount
 //!
-//! Hängt einen entsperrten Tresor als Laufwerk ein: Programme und der Dateimanager sehen die
-//! Dateien ganz normal, alles Geschriebene landet sofort verschlüsselt im Tresor-Ordner.
-//! Unverschlüsselte Daten liegen dabei nur im Arbeitsspeicher.
+//! Mounts an unlocked vault as a drive: programs and the file manager see the files as usual,
+//! and everything written lands in the vault folder right away, encrypted.
+//! Unencrypted data is only kept in RAM.
 //!
-//! Bisher nur Linux (FUSE). Windows (WinFsp) und die mobilen Plattformen folgen.
+//! Linux (FUSE) only so far. Windows (WinFsp) and the mobile platforms will follow.
 
 use std::sync::{Arc, Mutex};
 
 use mavinator_core::Vault;
 
-/// Der Tresor, geteilt zwischen Laufwerk und App. `None` heißt gesperrt.
+/// The vault, shared between the drive and the app. `None` means locked.
 pub type SharedVault = Arc<Mutex<Option<Vault>>>;
 
 #[cfg(target_os = "linux")]
@@ -39,7 +39,7 @@ mod unsupported {
 
     impl Drive {
         pub fn mount(_vault: SharedVault, _storage_root: &Path, _base: &Path, _name: &str) -> io::Result<Drive> {
-            Err(io::Error::new(io::ErrorKind::Unsupported, "Laufwerke gibt es auf diesem System noch nicht."))
+            Err(io::Error::new(io::ErrorKind::Unsupported, "Drives are not available on this system yet."))
         }
         pub fn mountpoint(&self) -> &Path {
             Path::new("")

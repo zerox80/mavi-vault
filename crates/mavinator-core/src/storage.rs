@@ -56,7 +56,7 @@ impl FsStorage {
         let mut p = self.root.clone();
         for c in rel.split('/').filter(|c| !c.is_empty()) {
             if c == "." || c == ".." || c.contains('\\') {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "ungültiger Speicherpfad"));
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid storage path"));
             }
             p.push(c);
         }

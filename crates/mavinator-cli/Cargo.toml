@@ -1,6 +1,6 @@
 [package]
 name = "mavinator-cli"
-description = "Kommandozeilen-Werkzeug für mavinator-Tresore"
+description = "Command-line tool for mavinator vaults"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

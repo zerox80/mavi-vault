@@ -1,6 +1,6 @@
-//! Schnittstelle der Flutter-App zum Tresor-Kern. Alles hier wird von flutter_rust_bridge nach
-//! Dart übersetzt (`lib/src/rust/api/vault.dart`). Aufrufe laufen in einem Rust-Threadpool, die
-//! Oberfläche bleibt also auch bei Argon2 oder großen Dateien flüssig.
+//! Interface between the Flutter app and the vault core. Everything here is translated to Dart by
+//! flutter_rust_bridge (`lib/src/rust/api/vault.dart`). Calls run in a Rust thread pool, so the
+//! UI stays responsive even during Argon2 or with large files.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,13 +22,13 @@ pub fn init_app() {
     mavinator_mount::cleanup_stale_mounts();
 }
 
-/// Basisordner für entschlüsselte Arbeitskopien (unter Linux im RAM).
+/// Base folder for decrypted working copies (in RAM on Linux).
 fn temp_base() -> PathBuf {
     std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
 }
 
-/// Löscht Arbeitsordner von App-Läufen, die nicht mehr existieren (Absturz, Kill), damit keine
-/// entschlüsselten Kopien liegen bleiben. Ordnername: `mavinator-<pid>-<zufall>`.
+/// Deletes working folders of app runs that no longer exist (crash, kill), so that no decrypted
+/// copies are left behind. Folder name: `mavinator-<pid>-<random>`.
 fn remove_stale_temp_dirs() {
     let Ok(rd) = fs::read_dir(temp_base()) else { return };
     for e in rd.flatten() {
@@ -47,19 +47,19 @@ fn process_alive(pid: u32) -> bool {
     if cfg!(target_os = "linux") {
         Path::new("/proc").join(pid.to_string()).exists()
     } else {
-        // Ohne verlässliche Prüfung lieber nichts löschen.
+        // Without a reliable check, better not to delete anything.
         true
     }
 }
 
-// ---- Typen für Dart ---------------------------------------------------------------------------
+// ---- Types for Dart ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
-    /// Passwort oder Wiederherstellungsschlüssel passt nicht.
+    /// Password or recovery key does not match.
     WrongKey,
     WrongPin,
-    /// Zu viele falsche PINs, das TPM blockiert vorübergehend.
+    /// Too many wrong PINs; the TPM is temporarily blocking attempts.
     LockedOut,
     TpmUnavailable,
     InvalidRecoveryKey,
@@ -68,9 +68,9 @@ pub enum ErrorKind {
     NotFound,
     Exists,
     NotEmpty,
-    /// Der Tresor wurde gesperrt.
+    /// The vault has been locked.
     Locked,
-    /// Aktion nicht erlaubt (z. B. letzten Notfall-Zugang entfernen).
+    /// Action not allowed (e.g. removing the last emergency access).
     Policy,
     Corrupt,
     InvalidName,
@@ -149,16 +149,16 @@ pub struct SlotInfo {
     pub id: String,
     pub slot_type: SlotType,
     pub label: String,
-    /// Unix-Sekunden.
+    /// Unix seconds.
     pub created: i64,
     pub needs_pin: bool,
-    /// Hardware-Slot dieses Geräts (nur bei TPM feststellbar).
+    /// Hardware slot of this device (only detectable for TPM).
     pub this_device: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TpmUnlock {
-    /// Kein TPM-Slot für dieses Gerät (oder TPM nicht nutzbar).
+    /// No TPM slot for this device (or TPM not usable).
     Unavailable,
     WithoutPin,
     WithPin,
@@ -197,15 +197,15 @@ pub struct TransferResult {
     pub errors: Vec<String>,
 }
 
-/// Zustand des Laufwerks eines geöffneten Tresors.
+/// State of the drive of an open vault.
 #[derive(Debug, Clone)]
 pub struct DriveStatus {
     pub mounted: bool,
-    /// Ordner, unter dem die Dateien zu sehen sind.
+    /// Folder in which the files can be seen.
     pub path: String,
-    /// Zählt Änderungen über das Laufwerk (Anzeige neu laden, wenn er sich ändert).
+    /// Counts changes made through the drive (reload the view when it changes).
     pub changes: i64,
-    /// Sekunden seit dem letzten Zugriff über das Laufwerk.
+    /// Seconds since the last access through the drive.
     pub idle_seconds: i64,
     pub open_files: i64,
 }
@@ -218,9 +218,9 @@ pub struct VerifyResult {
     pub skipped_index_generations: i64,
 }
 
-// ---- Hilfsfunktionen --------------------------------------------------------------------------
+// ---- Helper functions -------------------------------------------------------------------------
 
-/// Ist das ein Dokument-Ort (Android: Ordner auf USB-Laufwerk oder SD-Karte) statt eines Pfads?
+/// Is this a document location (Android: folder on a USB drive or SD card) rather than a path?
 fn is_document(path: &str) -> bool {
     path.starts_with("content://")
 }
@@ -233,7 +233,7 @@ fn storage(path: &str) -> Arc<dyn Storage> {
     Arc::new(FsStorage::new(path))
 }
 
-/// Ordnername eines Tresors, auch bei Dokument-Orten (…/document/1A2B-3C4D%3AOrdner%2FTresor).
+/// Folder name of a vault, also for document locations (…/document/1A2B-3C4D%3AFolder%2FVault).
 fn location_name(path: &str) -> String {
     let last = if is_document(path) {
         let id = percent_decode(path.rsplit('/').next().unwrap_or(""));
@@ -242,7 +242,7 @@ fn location_name(path: &str) -> String {
     } else {
         Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
     };
-    if last.is_empty() { "Tresor".into() } else { last }
+    if last.is_empty() { "Vault".into() } else { last }
 }
 
 fn percent_decode(s: &str) -> String {
@@ -263,7 +263,7 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Neuen Tresor einrichten: Schlüssel-Slots wie gewünscht.
+/// Sets up a new vault with the requested key slots.
 fn init_vault(
     storage: Arc<dyn Storage>,
     password: Option<&Zeroizing<String>>,
@@ -272,7 +272,7 @@ fn init_vault(
 ) -> Result<(Vault, RecoveryKey), CoreError> {
     let (mut v, rk) = Vault::create(storage)?;
     if let Some(pw) = password {
-        v.add_passphrase_slot(pw.as_bytes(), "Passwort", Argon2Params::DEFAULT)?;
+        v.add_passphrase_slot(pw.as_bytes(), "Password", Argon2Params::DEFAULT)?;
     }
     if let Some(t) = tpm {
         v.add_hardware_slot(t, tpm_pin.map(|p| p.as_bytes()), &hostname())?;
@@ -286,7 +286,7 @@ fn hostname() -> String {
         .map(|s| s.trim().to_owned())
         .filter(|s| !s.is_empty())
         .or_else(|| std::env::var("COMPUTERNAME").ok())
-        .unwrap_or_else(|| "Gerät".into())
+        .unwrap_or_else(|| "Device".into())
 }
 
 fn open_tpm() -> Option<Tpm2> {
@@ -340,47 +340,47 @@ fn vault_info(path: &str, header: &Header) -> VaultInfo {
 fn check_name(name: &str) -> Res<&str> {
     let n = name.trim();
     if n.is_empty() || n == "." || n == ".." || n.contains(['/', '\\', '\0']) {
-        return Err(BridgeError::new(ErrorKind::InvalidName, format!("Ungültiger Name: {name:?}")));
+        return Err(BridgeError::new(ErrorKind::InvalidName, format!("Invalid name: {name:?}")));
     }
     Ok(n)
 }
 
-// ---- Funktionen ohne geöffneten Tresor --------------------------------------------------------
+// ---- Functions without an open vault ----------------------------------------------------------
 
 pub fn tpm_status() -> TpmStatus {
     if !Tpm2::is_present() {
-        return TpmStatus { present: false, usable: false, message: "Kein TPM 2.0 gefunden.".into() };
+        return TpmStatus { present: false, usable: false, message: "No TPM 2.0 found.".into() };
     }
     match Tpm2::open() {
-        Ok(_) => TpmStatus { present: true, usable: true, message: "TPM 2.0 bereit.".into() },
+        Ok(_) => TpmStatus { present: true, usable: true, message: "TPM 2.0 ready.".into() },
         Err(e) => TpmStatus { present: true, usable: false, message: e.to_string() },
     }
 }
 
-/// Kann ein Tresor auf diesem Gerät als Laufwerk eingehängt werden?
+/// Can a vault be mounted as a drive on this device?
 pub fn drive_supported() -> bool {
     mavinator_mount::supported()
 }
 
-/// Liegt in diesem Ordner ein Tresor?
+/// Is there a vault in this folder?
 pub fn is_vault(path: String) -> bool {
     Header::exists(&*storage(&path))
 }
 
-/// Liest den unverschlüsselten Kopf: welche Entsperr-Möglichkeiten gibt es auf diesem Gerät?
+/// Reads the unencrypted header: which ways to unlock are available on this device?
 pub fn inspect_vault(path: String) -> Res<VaultInfo> {
     let header = Vault::read_header(&*storage(&path))?;
     Ok(vault_info(&path, &header))
 }
 
-// ---- Geöffneter Tresor ------------------------------------------------------------------------
+// ---- Open vault -------------------------------------------------------------------------------
 
-/// Ein entsperrter Tresor. Hält den Hauptschlüssel im Speicher, bis [`OpenVault::lock`]
-/// aufgerufen oder das Objekt freigegeben wird.
+/// An unlocked vault. Keeps the master key in memory until [`OpenVault::lock`] is called or
+/// the object is released.
 #[frb(opaque)]
 pub struct OpenVault {
     path: String,
-    /// Geteilt mit dem Laufwerk.
+    /// Shared with the drive.
     inner: SharedVault,
     recovery_words: Mutex<Option<Vec<String>>>,
     temp_dir: Mutex<Option<PathBuf>>,
@@ -399,9 +399,9 @@ impl OpenVault {
     }
 
     fn guard(&self) -> Res<MutexGuard<'_, Option<Vault>>> {
-        let g = self.inner.lock().map_err(|_| BridgeError::new(ErrorKind::Other, "interner Fehler"))?;
+        let g = self.inner.lock().map_err(|_| BridgeError::new(ErrorKind::Other, "internal error"))?;
         if g.is_none() {
-            return Err(BridgeError::new(ErrorKind::Locked, "Der Tresor ist gesperrt."));
+            return Err(BridgeError::new(ErrorKind::Locked, "The vault is locked."));
         }
         Ok(g)
     }
@@ -411,8 +411,8 @@ impl OpenVault {
         f(g.as_mut().expect("checked in guard")).map_err(Into::into)
     }
 
-    /// Legt `parent_dir/name` als neuen Tresor an. Ohne `password` nur mit TPM bzw.
-    /// Wiederherstellungsschlüssel. Die 24 Wörter danach mit [`take_recovery_words`] abholen.
+    /// Creates `parent_dir/name` as a new vault. Without `password`, only with TPM or the
+    /// recovery key. Fetch the 24 words afterwards with [`take_recovery_words`].
     pub fn create(
         parent_dir: String,
         name: String,
@@ -432,7 +432,7 @@ impl OpenVault {
         if existed && fs::read_dir(&dir)?.next().is_some() {
             return Err(BridgeError::new(
                 ErrorKind::AlreadyExists,
-                format!("Der Ordner „{name}“ existiert bereits und ist nicht leer."),
+                format!("The folder \"{name}\" already exists and is not empty."),
             ));
         }
         let tpm = if use_tpm { Some(Tpm2::open()?) } else { None };
@@ -441,7 +441,7 @@ impl OpenVault {
         match init_vault(storage(&path), password.as_ref(), tpm.as_ref(), tpm_pin.as_ref()) {
             Ok((v, rk)) => Ok(Self::wrap(path, v, Some(&rk))),
             Err(e) => {
-                // Halb angelegten Tresor wieder entfernen: niemand hat seine 24 Wörter gesehen.
+                // Remove the half-created vault again: nobody has seen its 24 words.
                 if existed {
                     for n in ["vault.json", "vault.json.bak", "index", "blobs"] {
                         let p = dir.join(n);
@@ -456,7 +456,7 @@ impl OpenVault {
         }
     }
 
-    /// Wie [`OpenVault::create`], aber in einem Ordner auf USB-Laufwerk oder SD-Karte (Android).
+    /// Like [`OpenVault::create`], but in a folder on a USB drive or SD card (Android).
     #[cfg(target_os = "android")]
     fn create_document(
         parent: &str,
@@ -471,7 +471,7 @@ impl OpenVault {
         if existed && !saf::list(&loc, "")?.is_empty() {
             return Err(BridgeError::new(
                 ErrorKind::AlreadyExists,
-                format!("Der Ordner „{name}“ existiert bereits und ist nicht leer."),
+                format!("The folder \"{name}\" already exists and is not empty."),
             ));
         }
         let tpm = if use_tpm { Some(Tpm2::open()?) } else { None };
@@ -479,7 +479,7 @@ impl OpenVault {
         match init_vault(storage(&loc), password, tpm.as_ref(), tpm_pin) {
             Ok((v, rk)) => Ok(Self::wrap(loc, v, Some(&rk))),
             Err(e) => {
-                // Halb angelegten Tresor wieder entfernen: niemand hat seine 24 Wörter gesehen.
+                // Remove the half-created vault again: nobody has seen its 24 words.
                 if existed {
                     for n in ["vault.json", "vault.json.bak", "index", "blobs"] {
                         let _ = saf::remove_all(&loc, n);
@@ -517,7 +517,7 @@ impl OpenVault {
         self.path.clone()
     }
 
-    /// Die 24 Wörter eines gerade angelegten Tresors bzw. Schlüssels. Nur einmal abrufbar.
+    /// The 24 words of a newly created vault or key. Can only be fetched once.
     #[frb(sync)]
     pub fn take_recovery_words(&self) -> Vec<String> {
         self.recovery_words.lock().ok().and_then(|mut g| g.take()).unwrap_or_default()
@@ -537,25 +537,25 @@ impl OpenVault {
         })
     }
 
-    /// Kopiert Dateien/Ordner vom Rechner verschlüsselt in den Tresor-Ordner `dest_dir`.
+    /// Copies files/folders from the computer, encrypted, into the folder `dest_dir` in the vault.
     pub fn import_paths(&self, sources: Vec<String>, dest_dir: String) -> Res<TransferResult> {
         let sources: Vec<PathBuf> = sources.into_iter().map(PathBuf::from).collect();
         let r = self.with(|v| transfer::import(v, &sources, &dest_dir, |_, _| {}))?;
         Ok(TransferResult { files: r.files as i64, bytes: r.bytes as i64, errors: r.errors })
     }
 
-    /// Entschlüsselt eine Datei oder einen Ordner nach `target_dir/<name>`.
+    /// Decrypts a file or folder to `target_dir/<name>`.
     pub fn export_to(&self, path: String, target_dir: String, overwrite: bool) -> Res<TransferResult> {
         let root_name = location_name(&self.path);
         let r = self.with(|v| transfer::export_into(v, &path, Path::new(&target_dir), &root_name, overwrite, |_, _| {}))?;
         Ok(TransferResult { files: r.files as i64, bytes: r.bytes as i64, errors: r.errors })
     }
 
-    /// Entschlüsselt eine Datei zum Ansehen in einen privaten Arbeitsordner (unter Linux im
-    /// RAM-Dateisystem `$XDG_RUNTIME_DIR`). Wird beim Sperren gelöscht. Gibt den Pfad zurück.
+    /// Decrypts a file for viewing into a private working folder (on Linux in the RAM file
+    /// system `$XDG_RUNTIME_DIR`). Deleted when the vault is locked. Returns the path.
     pub fn open_temp(&self, path: String) -> Res<String> {
         let dir = {
-            let mut g = self.temp_dir.lock().map_err(|_| BridgeError::new(ErrorKind::Other, "interner Fehler"))?;
+            let mut g = self.temp_dir.lock().map_err(|_| BridgeError::new(ErrorKind::Other, "internal error"))?;
             if g.is_none() {
                 let rnd: [u8; 8] = mavinator_core::crypto::random().map_err(BridgeError::from)?;
                 let hex: String = rnd.iter().map(|b| format!("{b:02x}")).collect();
@@ -570,11 +570,11 @@ impl OpenVault {
             }
             g.clone().expect("set above")
         };
-        // Eigener Unterordner pro Datei, damit gleichnamige Dateien sich nicht überschreiben.
+        // One subfolder per file, so that files with the same name do not overwrite each other.
         let sub: [u8; 4] = mavinator_core::crypto::random().map_err(BridgeError::from)?;
         let sub = dir.join(sub.iter().map(|b| format!("{b:02x}")).collect::<String>());
         fs::create_dir_all(&sub)?;
-        let name = path.rsplit('/').next().unwrap_or("datei").to_owned();
+        let name = path.rsplit('/').next().unwrap_or("file").to_owned();
         let target = sub.join(&name);
         self.with(|v| transfer::export_file(v, &path, &target, true))?;
         Ok(target.to_string_lossy().into_owned())
@@ -597,7 +597,7 @@ impl OpenVault {
         })
     }
 
-    /// Löscht Datei oder Ordner (mit Inhalt).
+    /// Deletes a file or folder (with its contents).
     pub fn delete(&self, path: String) -> Res<i64> {
         self.with(|v| {
             let n = v.remove(&path, true)?;
@@ -608,7 +608,7 @@ impl OpenVault {
 
     pub fn add_password(&self, password: String) -> Res<()> {
         let pw = Zeroizing::new(password);
-        self.with(|v| v.add_passphrase_slot(pw.as_bytes(), "Passwort", Argon2Params::DEFAULT).map(|_| ()))
+        self.with(|v| v.add_passphrase_slot(pw.as_bytes(), "Password", Argon2Params::DEFAULT).map(|_| ()))
     }
 
     pub fn add_tpm(&self, pin: Option<String>) -> Res<()> {
@@ -617,10 +617,10 @@ impl OpenVault {
         self.with(|v| v.add_hardware_slot(&tpm, pin.as_ref().map(|p| p.as_bytes()), &hostname()).map(|_| ()))
     }
 
-    /// Erzeugt einen zusätzlichen Wiederherstellungsschlüssel und gibt seine 24 Wörter zurück.
+    /// Creates an additional recovery key and returns its 24 words.
     pub fn new_recovery_key(&self) -> Res<Vec<String>> {
         self.with(|v| {
-            let (_, rk) = v.add_recovery_slot("Wiederherstellungsschlüssel")?;
+            let (_, rk) = v.add_recovery_slot("Recovery key")?;
             Ok(rk.words().to_vec())
         })
     }
@@ -641,15 +641,15 @@ impl OpenVault {
         })
     }
 
-    /// Löscht verwaiste Datenblöcke. Gibt die Anzahl zurück.
+    /// Deletes orphaned data blocks. Returns how many.
     pub fn clean_up(&self) -> Res<i64> {
         self.with(|v| v.collect_garbage().map(|n| n as i64))
     }
 
-    /// Hängt den Tresor als Laufwerk `base_dir/name` ein (unter Linux sieht man es dann im
-    /// Dateimanager). Gibt den Ordner zurück. Ist es schon eingehängt, bleibt es dabei.
+    /// Mounts the vault as the drive `base_dir/name` (on Linux it then shows up in the file
+    /// manager). Returns the folder. If it is already mounted, it stays mounted.
     pub fn mount_drive(&self, base_dir: String, name: String) -> Res<String> {
-        let mut d = self.drive.lock().map_err(|_| BridgeError::new(ErrorKind::Other, "interner Fehler"))?;
+        let mut d = self.drive.lock().map_err(|_| BridgeError::new(ErrorKind::Other, "internal error"))?;
         if let Some(drive) = d.as_ref() {
             if drive.is_mounted() {
                 return Ok(drive.mountpoint().to_string_lossy().into_owned());
@@ -658,9 +658,9 @@ impl OpenVault {
         if let Some(old) = d.take() {
             let _ = old.unmount();
         }
-        drop(self.guard()?); // nur prüfen, ob noch entsperrt
+        drop(self.guard()?); // only check that it is still unlocked
         let drive = Drive::mount(self.inner.clone(), Path::new(&self.path), Path::new(&base_dir), &name)
-            .map_err(|e| BridgeError::new(ErrorKind::Io, format!("Laufwerk konnte nicht eingehängt werden: {e}")))?;
+            .map_err(|e| BridgeError::new(ErrorKind::Io, format!("Could not mount the drive: {e}")))?;
         let path = drive.mountpoint().to_string_lossy().into_owned();
         *d = Some(drive);
         Ok(path)
@@ -674,7 +674,7 @@ impl OpenVault {
         Ok(())
     }
 
-    /// `None`, wenn nie eingehängt.
+    /// `None` if never mounted.
     pub fn drive_status(&self) -> Option<DriveStatus> {
         let d = self.drive.lock().ok()?;
         let drive = d.as_ref()?;
@@ -687,7 +687,7 @@ impl OpenVault {
         })
     }
 
-    /// Hängt das Laufwerk aus, vergisst den Schlüssel und löscht entschlüsselte Arbeitskopien.
+    /// Unmounts the drive, forgets the key and deletes decrypted working copies.
     pub fn lock(&self) {
         let drive = self.drive.lock().ok().and_then(|mut d| d.take());
         if let Some(drive) = drive {

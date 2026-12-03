@@ -143,14 +143,14 @@ pub struct Layout {
 impl Layout {
     pub fn of(ct_len: u64) -> Result<Layout> {
         if ct_len < (HEADER_LEN + SEAL_OVERHEAD) as u64 {
-            return Err(Error::corrupt("Datenblock zu kurz"));
+            return Err(Error::corrupt("data block too short"));
         }
         let body = ct_len - HEADER_LEN as u64;
         let full = FULL_CHUNK_CT as u64;
         let chunks = body.div_ceil(full);
         let last_ct_len = body - (chunks - 1) * full;
         if last_ct_len < SEAL_OVERHEAD as u64 {
-            return Err(Error::corrupt("Datenblock abgeschnitten"));
+            return Err(Error::corrupt("data block truncated"));
         }
         let size = (chunks - 1) * CHUNK as u64 + (last_ct_len - SEAL_OVERHEAD as u64);
         Ok(Layout { chunks, last_ct_len, size })
@@ -166,7 +166,7 @@ impl Layout {
 
 pub fn check_header(hdr: &[u8], id: &BlobId) -> Result<()> {
     if hdr != header(id) {
-        return Err(Error::corrupt("Datenblock-Kopf passt nicht (falsche Datei oder Version)"));
+        return Err(Error::corrupt("data block header does not match (wrong file or version)"));
     }
     Ok(())
 }
@@ -189,19 +189,19 @@ pub fn decrypt(
 ) -> Result<u64> {
     let min = (HEADER_LEN + SEAL_OVERHEAD) as u64;
     if ct_len < min {
-        return Err(Error::corrupt("Datenblock zu kurz"));
+        return Err(Error::corrupt("data block too short"));
     }
     let mut hdr = [0u8; HEADER_LEN];
     src.read_exact(&mut hdr)?;
     if hdr != header(id) {
-        return Err(Error::corrupt("Datenblock-Kopf passt nicht (falsche Datei oder Version)"));
+        return Err(Error::corrupt("data block header does not match (wrong file or version)"));
     }
     let body = ct_len - HEADER_LEN as u64;
     let full = FULL_CHUNK_CT as u64;
     let chunks = body.div_ceil(full);
     let last_len = body - (chunks - 1) * full;
     if last_len < SEAL_OVERHEAD as u64 {
-        return Err(Error::corrupt("Datenblock abgeschnitten"));
+        return Err(Error::corrupt("data block truncated"));
     }
     let mut buf = vec![0u8; FULL_CHUNK_CT];
     let mut total = 0u64;

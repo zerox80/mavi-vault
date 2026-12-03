@@ -1,4 +1,4 @@
-//! Echtes FUSE-Laufwerk (wird übersprungen, wenn es kein FUSE gibt).
+//! Real FUSE drive (skipped if FUSE is not available).
 #![cfg(target_os = "linux")]
 
 use std::fs;
@@ -14,17 +14,17 @@ fn mounted(mp: &std::path::Path) -> bool {
     fs::read_to_string("/proc/self/mountinfo").unwrap().lines().any(|l| l.contains(&needle))
 }
 
-/// Sperren, während ein anderes Programm (z. B. Nautilus) das Laufwerk noch offen hält: Das
-/// Aushängen darf nicht hängen, das Programm darf danach nichts mehr lesen, und alles vorher
-/// Geschriebene muss im Tresor stehen.
+/// Locking while another program (e.g. Nautilus) still holds the drive open: unmounting must
+/// not hang, the program must not be able to read anything afterwards, and everything written
+/// before must be in the vault.
 #[test]
 fn lock_while_another_program_holds_the_drive() {
     if !mavinator_mount::supported() {
-        eprintln!("kein FUSE, übersprungen");
+        eprintln!("no FUSE, skipped");
         return;
     }
     let dir = tempfile::tempdir().unwrap();
-    let vault_dir = dir.path().join("tresor");
+    let vault_dir = dir.path().join("vault");
     fs::create_dir(&vault_dir).unwrap();
     let storage: Arc<dyn Storage> = Arc::new(FsStorage::new(&vault_dir));
     let (v, rk) = Vault::create(storage.clone()).unwrap();
@@ -33,33 +33,33 @@ fn lock_while_another_program_holds_the_drive() {
 
     let drive = Drive::mount(shared.clone(), &vault_dir, &dir.path().join("mnt"), "T").unwrap();
     let mp = drive.mountpoint().to_path_buf();
-    fs::create_dir(mp.join("Ordner")).unwrap();
-    fs::write(mp.join("Ordner/a.txt"), b"hallo").unwrap();
+    fs::create_dir(mp.join("Folder")).unwrap();
+    fs::write(mp.join("Folder/a.txt"), b"hello").unwrap();
 
-    // Hält das Laufwerk fest, wie ein offenes Dateimanager-Fenster.
-    let busy = fs::File::open(mp.join("Ordner")).unwrap();
-    let held = fs::File::open(mp.join("Ordner/a.txt")).unwrap();
+    // Holds the drive open, like an open file manager window.
+    let busy = fs::File::open(mp.join("Folder")).unwrap();
+    let held = fs::File::open(mp.join("Folder/a.txt")).unwrap();
     assert!(busy.metadata().unwrap().is_dir());
 
     let t = Instant::now();
     drive.unmount().unwrap();
     let took = t.elapsed();
-    *shared.lock().unwrap() = None; // wie OpenVault::lock
-    assert!(took < Duration::from_secs(2), "Aushängen dauerte {took:?}");
-    assert!(!mounted(&mp), "noch eingehängt");
-    assert!(!mp.exists(), "Einhängeordner noch da");
+    *shared.lock().unwrap() = None; // like OpenVault::lock
+    assert!(took < Duration::from_secs(2), "unmounting took {took:?}");
+    assert!(!mounted(&mp), "still mounted");
+    assert!(!mp.exists(), "mount folder still exists");
 
-    // Das festhaltende Programm kommt nicht mehr an Inhalte.
+    // The program holding the drive can no longer get at the contents.
     let mut buf = [0u8; 5];
     use std::os::unix::fs::FileExt;
-    assert!(held.read_at(&mut buf, 0).is_err() || buf != *b"hallo", "nach dem Sperren noch lesbar");
+    assert!(held.read_at(&mut buf, 0).is_err() || buf != *b"hello", "still readable after locking");
     let listing = fs::read_dir(format!("/proc/self/fd/{}", busy.as_raw_fd()));
-    assert!(listing.is_err(), "Ordner nach dem Sperren noch auflistbar");
+    assert!(listing.is_err(), "folder still listable after locking");
     drop((busy, held));
 
     let rk = RecoveryKey::parse(&words).unwrap();
     let v = Vault::unlock(storage, Unlock::Recovery(&rk)).unwrap();
     let mut out = Vec::new();
-    v.read_file("Ordner/a.txt", &mut out).unwrap();
-    assert_eq!(out, b"hallo");
+    v.read_file("Folder/a.txt", &mut out).unwrap();
+    assert_eq!(out, b"hello");
 }

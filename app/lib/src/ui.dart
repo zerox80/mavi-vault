@@ -8,21 +8,22 @@ import 'rust/api/vault.dart';
 const minPasswordLength = 10;
 const minPinLength = 6;
 
-/// Verständliche Fehlermeldung für alles, was aus Rust (oder Dart) kommt.
+/// Readable error message for anything coming from Rust (or Dart).
 String errorText(Object e) {
   if (e is BridgeError) {
     switch (e.kind) {
       case ErrorKind.wrongKey:
-        return 'Das passt nicht: falsches Passwort bzw. falscher Schlüssel.';
+        return "That doesn't match: wrong password or wrong key.";
       case ErrorKind.wrongPin:
-        return 'Falsche PIN.';
+        return 'Wrong PIN.';
       case ErrorKind.lockedOut:
-        return 'Das TPM ist nach zu vielen falschen PINs vorübergehend gesperrt. '
-            'Bitte später erneut versuchen oder mit Passwort entsperren.';
+        return 'The TPM is temporarily locked after too many wrong PINs. '
+            'Try again later or unlock with your password.';
       case ErrorKind.invalidRecoveryKey:
-        return 'Der Wiederherstellungsschlüssel ist ungültig: ${e.message}';
+        // The Rust message already reads "Invalid recovery key: …".
+        return e.message;
       case ErrorKind.locked:
-        return 'Der Tresor ist gesperrt.';
+        return 'The vault is locked.';
       default:
         return e.message;
     }
@@ -40,19 +41,19 @@ String formatSize(int bytes) {
     v /= 1024;
     i++;
   }
-  final s = i == 0 ? '$bytes' : v.toStringAsFixed(v < 10 ? 1 : 0).replaceAll('.', ',');
+  final s = i == 0 ? '$bytes' : v.toStringAsFixed(v < 10 ? 1 : 0);
   return '$s ${units[i]}';
 }
 
 String _two(int n) => n.toString().padLeft(2, '0');
 
-String formatDateTime(DateTime d) => '${_two(d.day)}.${_two(d.month)}.${d.year} ${_two(d.hour)}:${_two(d.minute)}';
+String formatDateTime(DateTime d) => '${formatDate(d)} ${_two(d.hour)}:${_two(d.minute)}';
 
-String formatDate(DateTime d) => '${_two(d.day)}.${_two(d.month)}.${d.year}';
+String formatDate(DateTime d) => '${d.year}-${_two(d.month)}-${_two(d.day)}';
 
 DateTime fromUnix(int seconds) => DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
 
-String filesText(int n) => n == 1 ? '1 Datei' : '$n Dateien';
+String filesText(int n) => n == 1 ? '1 file' : '$n files';
 
 void showMessage(BuildContext context, String text) {
   ScaffoldMessenger.of(context)
@@ -60,11 +61,12 @@ void showMessage(BuildContext context, String text) {
     ..showSnackBar(SnackBar(content: Text(text)));
 }
 
-/// Ordner wählen, mit allem, was dazugehört: Unter Android vorher einmal „Zugriff auf alle
-/// Dateien“ erbitten. Fehler werden angezeigt; dann und bei Abbruch kommt `null` zurück.
+/// Lets the user choose a folder, with everything that goes with it: on Android, asks for
+/// "All files access" once beforehand. Errors are shown; in that case and on cancel, returns
+/// `null`.
 ///
-/// [allowDocument]: Darf es ein Ordner auf USB-Laufwerk oder SD-Karte sein (Android)? Das kann
-/// bisher nur der Tresor selbst; Dateien hinzufügen und entschlüsseln brauchen echte Pfade.
+/// [allowDocument]: May it be a folder on a USB drive or SD card (Android)? So far only the
+/// vault itself supports that; adding and decrypting files need real paths.
 Future<String?> pickFolder(BuildContext context, String title, {bool allowDocument = true}) async {
   try {
     if (!await host.hasStorageAccess()) {
@@ -73,17 +75,16 @@ Future<String?> pickFolder(BuildContext context, String title, {bool allowDocume
         context: context,
         builder: (ctx) => AlertDialog(
           icon: const Icon(Icons.folder_open),
-          title: const Text('Zugriff auf Dateien'),
+          title: const Text('File access'),
           content: const Text(
-            'Ein Tresor ist ein normaler Ordner mit vielen verschlüsselten Dateien, z. B. auf '
-            'einem USB-Laufwerk. Damit mavinator ihn lesen und schreiben kann, braucht die App '
-            '„Zugriff auf alle Dateien“.\n\n'
-            'Gleich öffnen sich die Einstellungen: Schalter bei „mavinator“ einschalten und mit '
-            '„Zurück“ wieder hierher kommen.',
+            'A vault is a regular folder with many encrypted files, e.g. on a USB drive. '
+            'To read and write it, mavinator needs "All files access".\n\n'
+            'Settings will open next. Turn on the switch next to "mavinator", then press Back '
+            'to return here.',
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Einstellungen öffnen')),
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Open settings')),
           ],
         ),
       );
@@ -92,8 +93,8 @@ Future<String?> pickFolder(BuildContext context, String title, {bool allowDocume
         if (context.mounted) {
           await showErrorDialog(
             context,
-            'Ohne „Zugriff auf alle Dateien“ kann mavinator keine Tresor-Ordner öffnen oder anlegen.',
-            title: 'Kein Zugriff',
+            'Without "All files access", mavinator can\'t open or create vault folders.',
+            title: 'No access',
           );
         }
         return null;
@@ -104,21 +105,21 @@ Future<String?> pickFolder(BuildContext context, String title, {bool allowDocume
       if (context.mounted) {
         await showErrorDialog(
           context,
-          'Ordner auf USB-Laufwerken und SD-Karten kann mavinator hierfür noch nicht verwenden. '
-          'Bitte einen Ordner im internen Speicher wählen.',
-          title: 'Ordner nicht nutzbar',
+          "mavinator can't use folders on USB drives or SD cards for this yet. "
+          'Please choose a folder in internal storage.',
+          title: 'Folder not usable',
         );
       }
       return null;
     }
     return dir;
   } catch (e) {
-    if (context.mounted) await showErrorDialog(context, e, title: 'Ordner nicht nutzbar');
+    if (context.mounted) await showErrorDialog(context, e, title: 'Folder not usable');
     return null;
   }
 }
 
-Future<void> showErrorDialog(BuildContext context, Object error, {String title = 'Fehler'}) {
+Future<void> showErrorDialog(BuildContext context, Object error, {String title = 'Error'}) {
   return showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
@@ -130,8 +131,8 @@ Future<void> showErrorDialog(BuildContext context, Object error, {String title =
   );
 }
 
-/// Führt [task] mit einem blockierenden Fortschrittsdialog aus. Bei einem Fehler wird er
-/// angezeigt und `null` zurückgegeben – außer [rethrowIf] trifft zu.
+/// Runs [task] with a blocking progress dialog. On error, shows it and returns `null`,
+/// unless [rethrowIf] matches.
 Future<T?> runBusy<T>(
   BuildContext context,
   String label,
@@ -185,7 +186,7 @@ Future<bool> confirm(
       title: Text(title),
       content: Text(message),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
         FilledButton(
           style: destructive ? FilledButton.styleFrom(backgroundColor: scheme.error, foregroundColor: scheme.onError) : null,
           onPressed: () => Navigator.pop(ctx, true),
@@ -197,7 +198,7 @@ Future<bool> confirm(
   return ok ?? false;
 }
 
-/// Fragt einen Datei-/Ordnernamen ab.
+/// Asks for a file or folder name.
 Future<String?> promptName(
   BuildContext context, {
   required String title,
@@ -205,7 +206,7 @@ Future<String?> promptName(
   String initial = '',
 }) {
   final controller = TextEditingController(text: initial);
-  // Bei „Umbenennen“ nur den Namen ohne Endung markieren.
+  // When renaming, select only the name without the extension.
   final dot = initial.lastIndexOf('.');
   controller.selection = TextSelection(baseOffset: 0, extentOffset: dot > 0 ? dot : initial.length);
   final formKey = GlobalKey<FormState>();
@@ -228,7 +229,7 @@ Future<String?> promptName(
         ),
       ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Abbrechen')),
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
         FilledButton(onPressed: () => submit(ctx), child: Text(action)),
       ],
     ),
@@ -237,12 +238,12 @@ Future<String?> promptName(
 
 String? validateName(String? v) {
   final n = (v ?? '').trim();
-  if (n.isEmpty) return 'Bitte einen Namen eingeben.';
-  if (n == '.' || n == '..' || n.contains('/') || n.contains('\\')) return 'Der Name darf kein / oder \\ enthalten.';
+  if (n.isEmpty) return 'Please enter a name.';
+  if (n == '.' || n == '..' || n.contains('/') || n.contains('\\')) return 'The name must not contain / or \\.';
   return null;
 }
 
-/// Passwort-/PIN-Feld mit Auge zum Anzeigen. Keine Autokorrektur, keine Vorschläge.
+/// Password or PIN field with an eye button to show it. No autocorrect, no suggestions.
 class SecretField extends StatefulWidget {
   const SecretField({
     super.key,
@@ -290,7 +291,7 @@ class _SecretFieldState extends State<SecretField> {
         helperText: widget.helperText,
         helperMaxLines: 3,
         suffixIcon: IconButton(
-          tooltip: _visible ? 'Verbergen' : 'Anzeigen',
+          tooltip: _visible ? 'Hide' : 'Show',
           icon: Icon(_visible ? Icons.visibility_off : Icons.visibility),
           onPressed: () => setState(() => _visible = !_visible),
         ),
@@ -299,7 +300,7 @@ class _SecretFieldState extends State<SecretField> {
   }
 }
 
-/// Zwei Felder für ein neues Passwort bzw. eine neue PIN mit Prüfung.
+/// Two fields for a new password or PIN, with validation.
 class NewSecretFields extends StatelessWidget {
   const NewSecretFields({
     super.key,
@@ -316,30 +317,30 @@ class NewSecretFields extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final what = isPin ? 'PIN' : 'Passwort';
+    final what = isPin ? 'PIN' : 'Password';
     final min = isPin ? minPinLength : minPasswordLength;
     return Column(children: [
       SecretField(
         controller: first,
-        label: isPin ? 'Neue PIN' : 'Neues Passwort',
+        label: isPin ? 'New PIN' : 'New password',
         autofocus: autofocus,
         helperText: isPin
-            ? 'Mindestens $min Zeichen. Nach mehreren Fehlversuchen sperrt das TPM eine Weile.'
-            : 'Mindestens $min Zeichen. Gut merkbar und lang ist besser als kurz und kompliziert, '
-                'z. B. ein Satz aus mehreren Wörtern.',
-        validator: (v) => (v ?? '').length < min ? '$what zu kurz (mindestens $min Zeichen).' : null,
+            ? 'At least $min characters. After several wrong attempts, the TPM locks for a while.'
+            : 'At least $min characters. Long and memorable beats short and complicated, '
+                'e.g. a sentence of several words.',
+        validator: (v) => (v ?? '').length < min ? '$what is too short (at least $min characters).' : null,
       ),
       const SizedBox(height: 12),
       SecretField(
         controller: second,
-        label: isPin ? 'PIN wiederholen' : 'Passwort wiederholen',
-        validator: (v) => v != first.text ? 'Stimmt nicht überein.' : null,
+        label: isPin ? 'Confirm PIN' : 'Confirm password',
+        validator: (v) => v != first.text ? "Doesn't match." : null,
       ),
     ]);
   }
 }
 
-/// Inhalt mit begrenzter Breite für große Fenster.
+/// Content with limited width for large windows.
 class Narrow extends StatelessWidget {
   const Narrow({super.key, required this.child, this.maxWidth = 560});
 

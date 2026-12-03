@@ -1,86 +1,85 @@
 # mavinator
 
-Verschlüsselter Tresor für Linux, Windows, Android und iOS. Rust-Kern, Flutter-Oberfläche.
+Encrypted vault for Linux, Windows, Android and iOS. Rust core, Flutter UI.
 
-- **Ein Tresor ist ein normaler Ordner**, z. B. auf der externen SSD. Backup = Ordner kopieren.
-- **Klassisch mit Passwort** (Argon2id). **Optional TPM + PIN**, dann reicht im Alltag die PIN.
-- **Wiederherstellungsschlüssel** (24 Wörter) als Notfall-Zugang nach Reset oder auf neuem Gerät.
-- Beliebig viele Tresore: jeder Ordner ist einer.
-- **Als Laufwerk** (Linux): Ein entsperrter Tresor erscheint im Dateimanager unter
-  `~/Tresore/<Name>`. Was du dort hineinkopierst, wird automatisch verschlüsselt.
+- **A vault is an ordinary folder**, e.g. on the external SSD. Backup = copy the folder.
+- **Classic password** (Argon2id). **Optional TPM + PIN**: then the PIN is enough for everyday use.
+- **Recovery key** (24 words) as emergency access after a reset or on a new device.
+- Any number of vaults: each folder is one.
+- **As a drive** (Linux): an unlocked vault appears in the file manager under
+  `~/Vaults/<Name>`. Whatever you copy into it is encrypted automatically.
 
-Formatbeschreibung und Sicherheitsmodell: [docs/FORMAT.md](docs/FORMAT.md)
+Format description and security model: [docs/FORMAT.md](docs/FORMAT.md)
 
-## Aufbau
+## Structure
 
-| Crate | Inhalt |
+| Crate | Contents |
 |---|---|
-| `crates/mavinator-core` | Format, Kryptografie, Schlüssel-Slots, Index, Speicher-Abstraktion |
-| `crates/mavinator-tpm` | TPM-2.0-Slot (Linux, über tpm2-tss) |
-| `crates/mavinator-mount` | Tresor als Laufwerk einhängen (Linux, FUSE) |
-| `crates/mavinator-cli` | Kommandozeile `mavinator` |
-| `app/` | Flutter-App, `app/rust/` ist die Brücke zum Kern (flutter_rust_bridge) |
+| `crates/mavinator-core` | Format, cryptography, key slots, index, storage abstraction |
+| `crates/mavinator-tpm` | TPM 2.0 slot (Linux, via tpm2-tss) |
+| `crates/mavinator-mount` | Mount a vault as a drive (Linux, FUSE) |
+| `crates/mavinator-cli` | `mavinator` command line |
+| `app/` | Flutter app; `app/rust/` is the bridge to the core (flutter_rust_bridge) |
 
 ## App
 
-Bisher unter Linux getestet. Tresore anlegen (Passwort, optional TPM + PIN), vorhandene
-Tresor-Ordner hinzufügen, entsperren (PIN, Passwort oder 24 Wörter), Dateien und Ordner
-hinzufügen, öffnen, entschlüsseln, umbenennen, löschen, Schlüssel verwalten, Tresor prüfen.
+Tested on Linux so far. Create vaults (password, optionally TPM + PIN), add existing
+vault folders, unlock (PIN, password or 24 words), add, open, decrypt, rename and delete files
+and folders, manage keys, verify the vault.
 
-- **Laufwerk:** Beim Entsperren hängt die App den Tresor unter `~/Tresore/<Name>` ein. Nautilus
-  zeigt ihn in der Seitenleiste. Dort kannst du ganz normal Ordner hineinkopieren, Dateien öffnen,
-  bearbeiten, umbenennen und löschen. Alles wird sofort verschlüsselt in den Tresor-Ordner
-  geschrieben. Beim Sperren (oder Beenden der App) verschwindet das Laufwerk wieder, und die
-  Vorschaubilder des Dateimanagers für diese Dateien werden gelöscht. Solange du im Laufwerk
-  arbeitest oder dort Dateien offen hast, sperrt sich der Tresor nicht von selbst. Benötigt FUSE 3
-  (`/dev/fuse` und `fusermount3`).
-- Geöffnete Dateien werden in einen privaten Arbeitsordner im RAM (`$XDG_RUNTIME_DIR`)
-  entschlüsselt. Bearbeitest und speicherst du sie, bietet die App an, die Änderung zurück in den
-  Tresor zu übernehmen. Beim Sperren wird der Arbeitsordner gelöscht.
-- Nach 10 Minuten ohne Bedienung sperrt sich ein geöffneter Tresor von selbst.
-- Die Liste der Tresore (nur Pfade und Namen) liegt in
+- **Drive:** On unlock, the app mounts the vault under `~/Vaults/<Name>`. Nautilus
+  shows it in the sidebar. There you can copy folders in and open, edit, rename and delete files
+  as usual. Everything is written to the vault folder immediately, encrypted. On lock (or when
+  the app quits) the drive disappears again, and the file manager's thumbnails for these files
+  are deleted. As long as you are working in the drive or have files open there, the vault does
+  not lock itself. Requires FUSE 3 (`/dev/fuse` and `fusermount3`).
+- Opened files are decrypted into a private working folder in RAM (`$XDG_RUNTIME_DIR`). If you
+  edit and save them, the app offers to write the change back into the vault. On lock, the
+  working folder is deleted.
+- After 10 minutes without interaction, an open vault locks itself.
+- The list of vaults (paths and names only) is stored in
   `~/.local/share/de.mavinator.mavinator/vaults.json`.
 
 ```bash
 cd app
-flutter run -d linux                          # Entwicklung
+flutter run -d linux                          # development
 flutter build linux --release                 # build/linux/x64/release/bundle/mavinator
-linux/packaging/install.sh                    # für den eigenen Benutzer installieren (App-Übersicht)
-linux/packaging/install.sh --uninstall        # wieder entfernen (Tresore bleiben)
+linux/packaging/install.sh                    # install for the current user (app overview)
+linux/packaging/install.sh --uninstall        # remove again (vaults are kept)
 ```
 
-Benötigt `rustup` (für cargokit) und unter Linux die tpm2-tss-Bibliotheken.
+Requires `rustup` (for cargokit) and, on Linux, the tpm2-tss libraries.
 
-## Kommandozeile
+## Command line
 
 ```bash
 cargo build --release
 B=target/release/mavinator
 
-$B init /run/media/$USER/SSD/MeinTresor          # Passwort + Wiederherstellungsschlüssel
-$B init /pfad/Tresor2 --tpm                       # zusätzlich TPM + PIN dieses Geräts
-$B add  /pfad/Tresor2 ~/Dokumente/Steuer --to Privat
-$B ls   /pfad/Tresor2 -r
-$B get  /pfad/Tresor2 Privat/Steuer ~/Entschlüsselt
-$B slots /pfad/Tresor2
-$B slot add-tpm /pfad/Tresor2                     # nach Wiederherstellung auf neuem Gerät
-$B --unlock recovery ls /pfad/Kopie               # mit den 24 Wörtern öffnen
-$B verify /pfad/Tresor2
-$B mount /pfad/Tresor2                            # als Laufwerk unter ~/Tresore/Tresor2, Strg+C sperrt
-$B mount /pfad/Tresor2 --into /mnt/x --name Akten # anderer Ort bzw. Name
+$B init /run/media/$USER/SSD/MyVault             # password + recovery key
+$B init /path/Vault2 --tpm                       # additionally TPM + PIN of this device
+$B add  /path/Vault2 ~/Documents/Taxes --to Private
+$B ls   /path/Vault2 -r
+$B get  /path/Vault2 Private/Taxes ~/Decrypted
+$B slots /path/Vault2
+$B slot add-tpm /path/Vault2                     # after recovery on a new device
+$B --unlock recovery ls /path/Copy               # open with the 24 words
+$B verify /path/Vault2
+$B mount /path/Vault2                            # as a drive under ~/Vaults/Vault2, Ctrl+C locks
+$B mount /path/Vault2 --into /mnt/x --name Files # different location or name
 ```
 
-Für das TPM muss der Benutzer in der Gruppe `tss` sein (`sudo usermod -aG tss $USER`, neu anmelden).
+For the TPM, the user must be in the `tss` group (`sudo usermod -aG tss $USER`, then log in again).
 
 ## Tests
 
 ```bash
-cargo test                                               # Kern + CLI
-(cd app && flutter test)                                 # Dart-Einheitstests
+cargo test                                               # core + CLI
+(cd app && flutter test)                                 # Dart unit tests
 (cd app && flutter test integration_test -d linux \
-   --dart-define=WORK_DIR=/tmp/mavinator-it)             # App-Durchlauf inkl. Laufwerk, Bildschirmfotos in WORK_DIR/shots
+   --dart-define=WORK_DIR=/tmp/mavinator-it)             # full app run incl. the drive, screenshots in WORK_DIR/shots
 sg tss -c "cargo test -p mavinator-tpm -- --ignored seal_unseal_roundtrip foreign_blob_is_wrong_device"
 ```
 
-`wrong_pin_is_reported` verbraucht einen Fehlversuch des TPM-Wörterbuchschutzes und läuft deshalb
-nur, wenn man ihn ausdrücklich angibt.
+`wrong_pin_is_reported` uses up one failed attempt of the TPM's dictionary-attack protection and
+therefore only runs when named explicitly.

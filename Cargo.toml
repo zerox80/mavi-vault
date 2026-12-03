@@ -37,8 +37,8 @@ zeroize = "1.9"
 lto = true
 codegen-units = 1
 
-# Argon2 und ChaCha sind ohne Optimierung 10–50× langsamer; auch Debug-Builds (App-Entwicklung,
-# Tests) sollen in vertretbarer Zeit entsperren.
+# Argon2 and ChaCha are 10–50× slower without optimization; debug builds (app development,
+# tests) should still unlock in reasonable time.
 [profile.dev.package."*"]
 opt-level = 3
 

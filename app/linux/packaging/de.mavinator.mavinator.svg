@@ -6,10 +6,10 @@
     </linearGradient>
   </defs>
   <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#bg)"/>
-  <!-- Schild -->
+  <!-- Shield -->
   <path d="M128 52 L186 74 V124 C186 162 162 190 128 204 C94 190 70 162 70 124 V74 Z"
         fill="#F4FBF8"/>
-  <!-- Schlüsselloch -->
+  <!-- Keyhole -->
   <circle cx="128" cy="116" r="17" fill="#1F6F5C"/>
   <path d="M120 126 H136 L141 160 H115 Z" fill="#1F6F5C"/>
 </svg>

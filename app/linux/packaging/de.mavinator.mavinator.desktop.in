@@ -2,12 +2,12 @@
 Type=Application
 Version=1.5
 Name=mavinator
-GenericName=Verschlüsselter Tresor
-Comment=Dateien verschlüsselt in einem Ordner aufbewahren, z. B. auf der externen SSD
+GenericName=Encrypted vault
+Comment=Keep files encrypted in a folder, e.g. on an external SSD
 Exec=@BIN@
 Icon=de.mavinator.mavinator
 Terminal=false
 Categories=Utility;Security;FileTools;
-Keywords=Tresor;Verschlüsselung;verschlüsseln;Passwort;vault;encryption;
+Keywords=vault;encryption;encrypt;password;
 StartupNotify=true
 StartupWMClass=de.mavinator.mavinator

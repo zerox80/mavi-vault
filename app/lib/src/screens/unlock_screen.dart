@@ -57,7 +57,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
                 ? _Mode.password
                 : _Mode.recovery;
       });
-      // TPM ohne PIN: gleich versuchen.
+      // TPM without a PIN: try right away.
       if (info.tpmUnlock == TpmUnlock.withoutPin) await _unlock();
     } catch (e) {
       if (mounted) setState(() => _loadError = e);
@@ -71,15 +71,15 @@ class _UnlockScreenState extends State<UnlockScreen> {
     switch (_mode) {
       case _Mode.tpm:
         final needsPin = _info!.tpmUnlock == TpmUnlock.withPin;
-        if (needsPin && _secret.text.isEmpty) return setState(() => _error = 'Bitte die PIN eingeben.');
+        if (needsPin && _secret.text.isEmpty) return setState(() => _error = 'Please enter the PIN.');
         final pin = needsPin ? _secret.text : null;
         attempt = () => OpenVault.unlockTpm(path: path, pin: pin);
       case _Mode.password:
-        if (_secret.text.isEmpty) return setState(() => _error = 'Bitte das Passwort eingeben.');
+        if (_secret.text.isEmpty) return setState(() => _error = 'Please enter the password.');
         final pw = _secret.text;
         attempt = () => OpenVault.unlockPassword(path: path, password: pw);
       case _Mode.recovery:
-        if (_words.text.trim().isEmpty) return setState(() => _error = 'Bitte die 24 Wörter eingeben.');
+        if (_words.text.trim().isEmpty) return setState(() => _error = 'Please enter the 24 words.');
         final words = _words.text;
         attempt = () => OpenVault.unlockRecovery(path: path, words: words);
     }
@@ -112,7 +112,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
         if (e is BridgeError && e.kind == ErrorKind.lockedOut && _info!.hasPassword) _mode = _Mode.password;
       });
       _secret.clear();
-      // Nach dem Neuaufbau (Feld wieder aktiv) den Cursor zurück ins Feld setzen.
+      // After the rebuild (field enabled again), put the cursor back into the field.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _focus.requestFocus();
       });
@@ -132,7 +132,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
     final t = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Entsperren')),
+      appBar: AppBar(title: const Text('Unlock')),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
@@ -182,8 +182,8 @@ class _UnlockScreenState extends State<UnlockScreen> {
                 }),
                 label: Text(switch (m) {
                   _Mode.tpm => info.tpmUnlock == TpmUnlock.withPin ? 'PIN' : 'TPM',
-                  _Mode.password => 'Passwort',
-                  _Mode.recovery => '24 Wörter',
+                  _Mode.password => 'Password',
+                  _Mode.recovery => '24 words',
                 }),
               ),
           ],
@@ -194,7 +194,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
       ],
       switch (_mode) {
         _Mode.tpm when info.tpmUnlock == TpmUnlock.withoutPin =>
-          const Text('Dieses Gerät kann den Tresor mit seinem TPM ohne Eingabe öffnen.', textAlign: TextAlign.center),
+          const Text('This device can open the vault with its TPM, no input needed.', textAlign: TextAlign.center),
         _Mode.tpm => SecretField(
             key: const ValueKey('pin'),
             controller: _secret,
@@ -208,7 +208,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
             key: const ValueKey('password'),
             controller: _secret,
             focusNode: _focus,
-            label: 'Passwort',
+            label: 'Password',
             autofocus: true,
             enabled: !_busy,
             onSubmitted: (_) => _unlock(),
@@ -224,8 +224,8 @@ class _UnlockScreenState extends State<UnlockScreen> {
             enableSuggestions: false,
             enableIMEPersonalizedLearning: false,
             decoration: const InputDecoration(
-              labelText: 'Wiederherstellungsschlüssel',
-              hintText: '24 Wörter, durch Leerzeichen getrennt',
+              labelText: 'Recovery key',
+              hintText: '24 words, separated by spaces',
               alignLabelWithHint: true,
             ),
           ),
@@ -240,7 +240,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
         icon: _busy
             ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
             : const Icon(Icons.lock_open),
-        label: Text(_busy ? 'Wird entsperrt …' : 'Entsperren'),
+        label: Text(_busy ? 'Unlocking…' : 'Unlock'),
       ),
     ];
   }

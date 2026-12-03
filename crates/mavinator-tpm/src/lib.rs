@@ -36,7 +36,7 @@ mod unsupported {
             false
         }
         pub fn open() -> Result<Self, SealError> {
-            Err(SealError::Unavailable("TPM-Unterstützung gibt es bisher nur unter Linux".into()))
+            Err(SealError::Unavailable("TPM support is only available on Linux so far".into()))
         }
     }
 
@@ -45,10 +45,10 @@ mod unsupported {
             BACKEND
         }
         fn seal(&self, _: &[u8; 32], _: Option<&[u8]>) -> Result<Vec<u8>, SealError> {
-            Err(SealError::Unavailable("nicht unterstützt".into()))
+            Err(SealError::Unavailable("not supported".into()))
         }
         fn unseal(&self, _: &[u8], _: Option<&[u8]>) -> Result<Key, SealError> {
-            Err(SealError::Unavailable("nicht unterstützt".into()))
+            Err(SealError::Unavailable("not supported".into()))
         }
     }
 }
@@ -85,7 +85,7 @@ mod blob {
     }
 
     pub fn decode(data: &[u8]) -> Result<(&[u8], &[u8]), SealError> {
-        let bad = || SealError::Other("TPM-Slot-Daten beschädigt".into());
+        let bad = || SealError::Other("TPM slot data is corrupted".into());
         if data.len() < 5 || &data[..4] != MAGIC || data[4] != VERSION {
             return Err(bad());
         }

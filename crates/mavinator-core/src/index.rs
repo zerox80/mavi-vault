@@ -69,21 +69,21 @@ impl Index {
             }
         }
         Err(Error::corrupt(if gens.is_empty() {
-            "kein Index gefunden"
+            "no index found"
         } else {
-            "keine Index-Generation ist lesbar"
+            "no index generation is readable"
         }))
     }
 
     fn load_generation(storage: &dyn Storage, key: &[u8; KEY_LEN], vault_id: &[u8], g: u64) -> Result<Index> {
         let data = storage.read(&file_name(g))?;
         if data.len() < 5 || &data[..4] != MAGIC || data[4] != VERSION {
-            return Err(Error::corrupt("Index-Kopf"));
+            return Err(Error::corrupt("index header"));
         }
         let pt = crypto::open(key, &aad(vault_id, g), &data[5..])?;
-        let index: Index = serde_json::from_slice(&pt).map_err(|_| Error::corrupt("Index-Inhalt"))?;
+        let index: Index = serde_json::from_slice(&pt).map_err(|_| Error::corrupt("index content"))?;
         if index.generation != g {
-            return Err(Error::corrupt("Index-Generation"));
+            return Err(Error::corrupt("index generation"));
         }
         Ok(index)
     }

@@ -1,12 +1,11 @@
-//! FUSE-Dateisystem über einem entsperrten Tresor.
+//! FUSE file system on top of an unlocked vault.
 //!
-//! Schreiben: Wird eine Datei von vorne nach hinten geschrieben (Kopieren, Speichern), wird sie
-//! direkt beim Schreiben verschlüsselt. Nur bei Schreibzugriffen an beliebiger Stelle entsteht
-//! eine unverschlüsselte Arbeitskopie, und zwar als namenlose Datei im RAM-Dateisystem
-//! (`$XDG_RUNTIME_DIR`), die beim Schließen verschwindet.
+//! Writing: a file written from start to end (copying, saving) is encrypted directly while it is
+//! being written. Only writes at arbitrary positions create an unencrypted working copy, as a
+//! nameless file in the RAM file system (`$XDG_RUNTIME_DIR`) that disappears when it is closed.
 //!
-//! Das Inhaltsverzeichnis wird gesammelt gespeichert: spätestens 1 s nach der letzten bzw. 5 s
-//! nach der ersten Änderung, bei `fsync` und beim Aushängen sofort.
+//! The index is saved in batches: at the latest 1 s after the last or 5 s after the first
+//! change, and immediately on `fsync` and on unmount.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
@@ -34,9 +33,9 @@ use crate::thumbnails;
 const TTL: Duration = Duration::from_secs(1);
 const BLOCK: u32 = 64 * 1024;
 const ROOT: u64 = 1;
-/// Spätestens so lange nach der letzten Änderung wird das Inhaltsverzeichnis gespeichert …
+/// The index is saved at the latest this long after the last change …
 const COMMIT_IDLE: Duration = Duration::from_secs(1);
-/// … bzw. so lange nach der ersten, auch wenn ununterbrochen geschrieben wird.
+/// … or this long after the first one, even if writing never pauses.
 const COMMIT_MAX_DELAY: Duration = Duration::from_secs(5);
 
 type R<T> = Result<T, Errno>;
@@ -81,11 +80,11 @@ fn is_inside(p: &str, dir: &str) -> bool {
     p.len() > dir.len() && p.starts_with(dir) && p.as_bytes()[dir.len()] == b'/'
 }
 
-// ---- Inode-Nummern ---------------------------------------------------------------------------
+// ---- Inode numbers ---------------------------------------------------------------------------
 
-/// FUSE spricht in Inode-Nummern, der Tresor in Pfaden. Eine Nummer bleibt beim Umbenennen
-/// erhalten; gelöschte bzw. überschriebene Pfade werden „abgehängt“ (offene Dateien behalten
-/// ihre Nummer, ihr Inhalt landet aber nirgends mehr).
+/// FUSE speaks in inode numbers, the vault in paths. A number survives renaming; deleted or
+/// overwritten paths are "detached" (open files keep their number, but their content no longer
+/// ends up anywhere).
 struct Inodes {
     by_ino: HashMap<u64, String>,
     by_path: BTreeMap<String, u64>,
@@ -112,7 +111,7 @@ impl Inodes {
         i
     }
 
-    /// `path` selbst und alles darunter.
+    /// `path` itself and everything below it.
     fn subtree(&self, path: &str) -> Vec<String> {
         let mut out: Vec<String> = self.by_path.get_key_value(path).map(|(k, _)| k.clone()).into_iter().collect();
         let prefix = format!("{path}/");
@@ -138,23 +137,23 @@ impl Inodes {
     }
 }
 
-// ---- Geöffnete Dateien -----------------------------------------------------------------------
+// ---- Open files ------------------------------------------------------------------------------
 
 enum Content {
-    /// Entspricht dem Stand im Tresor; Leser wird bei Bedarf geöffnet.
+    /// Matches the state in the vault; the reader is opened when needed.
     Clean(Option<FileReader>),
-    /// Neu angelegt bzw. auf 0 gekürzt, noch nichts geschrieben.
+    /// Newly created or truncated to 0, nothing written yet.
     Empty,
-    /// Wird fortlaufend geschrieben und dabei verschlüsselt.
+    /// Being written sequentially and encrypted along the way.
     Streaming(FileWriter),
-    /// Unverschlüsselte Arbeitskopie (namenlose Datei im RAM-Dateisystem).
+    /// Unencrypted working copy (nameless file in the RAM file system).
     Staging { file: File, len: u64, dirty: bool },
 }
 
 struct OpenFile {
     handles: usize,
     content: Content,
-    /// Per `touch`/Kopieren gesetzte Änderungszeit, gilt beim nächsten Speichern.
+    /// Modification time set by `touch`/copying; applied on the next save.
     mtime: Option<u64>,
     modified: u64,
 }
@@ -172,7 +171,7 @@ impl OpenFile {
         }
     }
 
-    /// Länge, falls sie vom Stand im Tresor abweicht.
+    /// Length, if it differs from the state in the vault.
     fn len(&self) -> Option<u64> {
         match &self.content {
             Content::Clean(_) => None,
@@ -188,9 +187,9 @@ struct State {
     files: HashMap<u64, OpenFile>,
     handles: HashMap<u64, u64>,
     next_fh: u64,
-    /// Angelegte, aber noch nicht im Tresor gespeicherte Dateien.
+    /// Files that were created but not yet saved in the vault.
     pending: BTreeMap<String, u64>,
-    /// Alle Dateipfade, die über das Laufwerk sichtbar waren (für das Aufräumen der Vorschaubilder).
+    /// All file paths that were visible through the drive (for cleaning up thumbnails).
     seen: HashSet<String>,
 }
 
@@ -206,7 +205,7 @@ struct Shared {
     activity: Mutex<Activity>,
     wake: Condvar,
     stop: AtomicBool,
-    /// Gesperrt bzw. ausgehängt: Alles ist gespeichert, weitere Aufträge werden abgelehnt.
+    /// Locked or unmounted: everything is saved, further requests are rejected.
     closed: AtomicBool,
     changes: AtomicU64,
     staging_dir: PathBuf,
@@ -244,7 +243,7 @@ impl Shared {
         }
     }
 
-    /// Das Inhaltsverzeichnis wurde geändert und muss demnächst gespeichert werden.
+    /// The index was changed and must be saved soon.
     fn index_changed(&self) {
         self.changes.fetch_add(1, Ordering::Relaxed);
         if let Ok(mut a) = self.activity.lock() {
@@ -288,7 +287,7 @@ impl Shared {
         }
     }
 
-    /// Was liegt unter `path`: im Tresor oder als neu angelegte Datei?
+    /// What is at `path`: in the vault or as a newly created file?
     fn kind_of(&self, st: &State, path: &str) -> R<Option<Kind>> {
         if st.pending.contains_key(path) {
             return Ok(Some(Kind::File));
@@ -334,7 +333,7 @@ impl Shared {
         }
     }
 
-    /// Schreibt geänderten Inhalt in den Tresor (das Inhaltsverzeichnis folgt gesammelt).
+    /// Writes changed content to the vault (the index follows in a batch).
     fn finalize(&self, st: &mut State, ino: u64) -> R<()> {
         let path = st.inodes.path(ino).map(str::to_owned);
         let Some(of) = st.files.get_mut(&ino) else { return Ok(()) };
@@ -344,7 +343,7 @@ impl Shared {
         let content = std::mem::replace(&mut of.content, Content::Clean(None));
         let mtime = of.mtime.take();
         let Some(path) = path else {
-            // Gelöscht oder überschrieben, während sie offen war: Inhalt verwerfen.
+            // Deleted or overwritten while it was open: discard the content.
             return Ok(());
         };
         let (blob, keep) = match content {
@@ -354,7 +353,7 @@ impl Shared {
             Content::Staging { file, len, .. } => match self.encrypt_staging(&file, len) {
                 Ok(b) => (b, Some((file, len))),
                 Err(e) => {
-                    // Arbeitskopie behalten, damit nichts verloren geht.
+                    // Keep the working copy so that nothing is lost.
                     if let Some(of) = st.files.get_mut(&ino) {
                         of.content = Content::Staging { file, len, dirty: true };
                     }
@@ -395,7 +394,7 @@ impl Shared {
         Ok(slot.as_mut().expect("set"))
     }
 
-    /// Macht aus dem Inhalt eine Arbeitskopie, in die an beliebiger Stelle geschrieben werden kann.
+    /// Turns the content into a working copy that can be written at arbitrary positions.
     fn to_staging(&self, st: &mut State, ino: u64) -> R<()> {
         let is_streaming = matches!(st.files.get(&ino).map(|f| &f.content), Some(Content::Streaming(_)));
         if is_streaming {
@@ -466,7 +465,7 @@ impl Shared {
 
     fn read_at(&self, st: &mut State, ino: u64, offset: u64, size: usize) -> R<Zeroizing<Vec<u8>>> {
         if matches!(st.files.get(&ino).map(|f| &f.content), Some(Content::Streaming(_))) {
-            // Wer liest, was gerade geschrieben wird: erst abschließen.
+            // Reading what is currently being written: finish it first.
             self.finalize(st, ino)?;
         }
         let path = st.inodes.path(ino).map(str::to_owned);
@@ -494,7 +493,7 @@ impl Shared {
         fh
     }
 
-    /// Entfernt eine Datei bzw. einen leeren Ordner (bei `rename` als Ziel).
+    /// Removes a file or an empty folder (as the target of `rename`).
     fn remove_path(&self, st: &mut State, path: &str) -> R<()> {
         if st.pending.remove(path).is_none() {
             self.vault(|v| v.remove(path, false).map(|_| ()))?;
@@ -512,29 +511,30 @@ impl Shared {
         Ok(!st.pending.range(prefix.clone()..).take_while(|(k, _)| k.starts_with(&prefix)).any(|_| true))
     }
 
-    /// Speichert alles Offene und das Inhaltsverzeichnis (vor und nach dem Aushängen).
+    /// Saves everything pending and the index (before and after unmounting).
     fn flush_all(&self) {
         let mut st = self.lock();
         let inos: Vec<u64> = st.files.keys().copied().collect();
         for ino in inos {
             if let Err(e) = self.finalize(&mut st, ino) {
-                eprintln!("mavinator: Datei konnte nicht gespeichert werden: {e:?}");
+                eprintln!("mavinator: could not save file: {e:?}");
             }
         }
         drop(st);
         if let Err(e) = self.commit_now() {
-            eprintln!("mavinator: Inhaltsverzeichnis konnte nicht gespeichert werden: {e:?}");
+            eprintln!("mavinator: could not save index: {e:?}");
         }
     }
 
-    /// Speichert alles Offene und nimmt danach keine Aufträge mehr an. Programme, die noch Dateien
-    /// offen haben, kommen ab hier nicht mehr an Inhalte (auch nicht über schon geöffnete Leser).
+    /// Saves everything pending and accepts no more requests afterwards. Programs that still have
+    /// files open can no longer get at the contents from here on (not even through readers that
+    /// are already open).
     fn close(&self) {
         let mut st = self.lock();
         let inos: Vec<u64> = st.files.keys().copied().collect();
         for ino in inos {
             if let Err(e) = self.finalize(&mut st, ino) {
-                eprintln!("mavinator: Datei konnte nicht gespeichert werden: {e:?}");
+                eprintln!("mavinator: could not save file: {e:?}");
             }
         }
         self.closed.store(true, Ordering::SeqCst);
@@ -542,11 +542,11 @@ impl Shared {
         st.handles.clear();
         drop(st);
         if let Err(e) = self.commit_now() {
-            eprintln!("mavinator: Inhaltsverzeichnis konnte nicht gespeichert werden: {e:?}");
+            eprintln!("mavinator: could not save index: {e:?}");
         }
     }
 
-    /// Hintergrund-Thread: speichert das Inhaltsverzeichnis gesammelt.
+    /// Background thread: saves the index in batches.
     fn committer(self: Arc<Self>) {
         let mut a = self.activity.lock().unwrap_or_else(|e| e.into_inner());
         while !self.stop.load(Ordering::Relaxed) {
@@ -555,7 +555,7 @@ impl Shared {
             if due && !self.stop.load(Ordering::Relaxed) {
                 drop(a);
                 if let Err(e) = self.commit_now() {
-                    eprintln!("mavinator: Inhaltsverzeichnis konnte nicht gespeichert werden: {e:?}");
+                    eprintln!("mavinator: could not save index: {e:?}");
                 }
                 a = self.activity.lock().unwrap_or_else(|e| e.into_inner());
             }
@@ -635,7 +635,7 @@ impl Filesystem for VaultFs {
                 let of = st.files.get_mut(&ino).expect("inserted");
                 of.modified = now_secs();
                 if of.handles == 0 {
-                    // `truncate` ohne offene Datei: gleich speichern.
+                    // `truncate` without an open file: save right away.
                     let res = fs.finalize(&mut st, ino);
                     st.files.remove(&ino);
                     res?;
@@ -993,7 +993,7 @@ impl Filesystem for VaultFs {
             return reply.error(Errno::EIO);
         };
         let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-        // SAFETY: gültiger, NUL-terminierter Pfad und ein beschreibbarer statvfs-Puffer.
+        // SAFETY: valid, NUL-terminated path and a writable statvfs buffer.
         if unsafe { libc::statvfs(c.as_ptr(), &mut s) } != 0 {
             return reply.error(Errno::EIO);
         }
@@ -1009,14 +1009,14 @@ impl Filesystem for VaultFs {
     }
 
     fn destroy(&mut self) {
-        // Nach dem Sperren ist schon alles gespeichert (und der Tresor evtl. schon zu).
+        // After locking, everything is already saved (and the vault may already be closed).
         if !self.0.closed.load(Ordering::SeqCst) {
             self.0.flush_all();
         }
     }
 }
 
-// ---- Einhängen -------------------------------------------------------------------------------
+// ---- Mounting --------------------------------------------------------------------------------
 
 fn fusermount() -> Option<&'static str> {
     ["fusermount3", "fusermount"].into_iter().find(|b| {
@@ -1024,7 +1024,7 @@ fn fusermount() -> Option<&'static str> {
     })
 }
 
-/// Lassen sich auf diesem System Laufwerke einhängen?
+/// Can drives be mounted on this system?
 pub fn supported() -> bool {
     Path::new("/dev/fuse").exists() && fusermount().is_some()
 }
@@ -1045,8 +1045,7 @@ fn unescape_mountinfo(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Eingehängte mavinator-Laufwerke dieses Benutzers.
-/// Eingehängte mavinator-Laufwerke dieses Benutzers: Einhängeordner und Gerätenummer.
+/// Mounted mavinator drives of this user: mount folder and device number.
 fn our_mount_entries() -> Vec<(PathBuf, (u32, u32))> {
     let uid = unsafe { libc::getuid() };
     let Ok(info) = std::fs::read_to_string("/proc/self/mountinfo") else { return Vec::new() };
@@ -1072,17 +1071,17 @@ fn our_mounts() -> Vec<PathBuf> {
     our_mount_entries().into_iter().map(|(p, _)| p).collect()
 }
 
-/// Trennt die FUSE-Verbindung sofort (über fusectl) und hängt aus. Programme, die das Laufwerk
-/// noch offen halten, bekommen dann „Transportendpunkt ist nicht verbunden“, und das Aushängen
-/// muss nicht auf sie warten.
+/// Aborts the FUSE connection immediately (via fusectl) and unmounts. Programs that still hold
+/// the drive open then get "Transport endpoint is not connected", and unmounting does not have
+/// to wait for them.
 fn abort_and_unmount(mountpoint: &Path, dev: (u32, u32)) {
-    // Nur, wenn unter dieser Nummer noch genau unser Laufwerk hängt (Nummern werden wiederverwendet).
+    // Only if exactly our drive is still mounted under this number (numbers are reused).
     if !our_mount_entries().iter().any(|(p, d)| p == mountpoint && *d == dev) {
         return;
     }
     let id = (u64::from(dev.0) << 20) | u64::from(dev.1);
     if std::fs::write(format!("/sys/fs/fuse/connections/{id}/abort"), "1").is_ok() {
-        // Eine getrennte Verbindung hängt fuser nicht mehr selbst aus.
+        // fuser no longer unmounts an aborted connection by itself.
         force_unmount(mountpoint);
     }
 }
@@ -1093,7 +1092,7 @@ fn force_unmount(mountpoint: &Path) {
     }
 }
 
-/// Räumt Laufwerke abgestürzter Läufe weg („Transportendpunkt ist nicht verbunden“).
+/// Cleans up drives left over from crashed runs ("Transport endpoint is not connected").
 pub fn cleanup_stale_mounts() {
     for mp in our_mounts() {
         if let Err(e) = std::fs::metadata(&mp)
@@ -1108,13 +1107,13 @@ pub fn cleanup_stale_mounts() {
 fn clean_name(name: &str) -> String {
     let n: String = name.trim().chars().map(|c| if c == '/' || c == '\\' || c.is_control() { '-' } else { c }).collect();
     let n = n.trim_start_matches('.').trim();
-    if n.is_empty() { "Tresor".into() } else { n.chars().take(100).collect() }
+    if n.is_empty() { "Vault".into() } else { n.chars().take(100).collect() }
 }
 
-/// Freier, leerer Ordner `base/name` (bzw. `name (2)` usw.).
+/// A free, empty folder `base/name` (or `name (2)` etc.).
 fn prepare_mountpoint(base: &Path, name: &str) -> io::Result<PathBuf> {
     std::fs::create_dir_all(base)?;
-    // So, wie es in /proc/self/mountinfo steht (ohne symbolische Links).
+    // As it appears in /proc/self/mountinfo (without symbolic links).
     let base = &base.canonicalize()?;
     let mounted = our_mounts();
     let name = clean_name(name);
@@ -1126,7 +1125,7 @@ fn prepare_mountpoint(base: &Path, name: &str) -> io::Result<PathBuf> {
         match std::fs::create_dir(&candidate) {
             Ok(()) => return Ok(candidate),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                // Leerer Ordner von früher? Dann wiederverwenden.
+                // Empty folder from before? Then reuse it.
                 if std::fs::read_dir(&candidate).is_ok_and(|mut d| d.next().is_none()) {
                     return Ok(candidate);
                 }
@@ -1134,31 +1133,31 @@ fn prepare_mountpoint(base: &Path, name: &str) -> io::Result<PathBuf> {
             Err(e) => return Err(e),
         }
     }
-    Err(io::Error::new(io::ErrorKind::AlreadyExists, "kein freier Ordner zum Einhängen"))
+    Err(io::Error::new(io::ErrorKind::AlreadyExists, "no free folder to mount into"))
 }
 
-/// Ein eingehängter Tresor. Aushängen mit [`Drive::unmount`] oder beim Freigeben.
+/// A mounted vault. Unmounted with [`Drive::unmount`] or when dropped.
 pub struct Drive {
     shared: Arc<Shared>,
     session: Option<BackgroundSession>,
     committer: Option<JoinHandle<()>>,
     mountpoint: PathBuf,
     base: PathBuf,
-    /// Gerätenummer der FUSE-Verbindung (zum Trennen beim Sperren).
+    /// Device number of the FUSE connection (for aborting it on lock).
     dev: Option<(u32, u32)>,
 }
 
 impl Drive {
-    /// Hängt `vault` (Tresor-Ordner `storage_root`) als `base/name` ein.
+    /// Mounts `vault` (vault folder `storage_root`) as `base/name`.
     pub fn mount(vault: SharedVault, storage_root: &Path, base: &Path, name: &str) -> io::Result<Drive> {
         if !supported() {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "FUSE fehlt (Paket sys-fs/fuse bzw. fuse3 installieren).",
+                "FUSE is missing (install the package sys-fs/fuse or fuse3).",
             ));
         }
         if vault.lock().map(|g| g.is_none()).unwrap_or(true) {
-            return Err(io::Error::other("Der Tresor ist gesperrt."));
+            return Err(io::Error::other("The vault is locked."));
         }
         cleanup_stale_mounts();
         let mountpoint = prepare_mountpoint(base, name)?;
@@ -1210,22 +1209,22 @@ impl Drive {
         &self.mountpoint
     }
 
-    /// Zählt Änderungen über das Laufwerk (zum Aktualisieren von Anzeigen).
+    /// Counts changes made through the drive (for refreshing views).
     pub fn changes(&self) -> u64 {
         self.shared.changes.load(Ordering::Relaxed)
     }
 
-    /// Zeitpunkt des letzten Zugriffs über das Laufwerk (für die automatische Sperre).
+    /// Time of the last access through the drive (for auto-lock).
     pub fn last_activity(&self) -> Instant {
         self.shared.activity.lock().map(|a| a.last).unwrap_or_else(|_| Instant::now())
     }
 
-    /// Noch eingehängt? (Kann z. B. über „Auswerfen“ im Dateimanager ausgehängt worden sein.)
+    /// Still mounted? (It may have been unmounted e.g. via "Eject" in the file manager.)
     pub fn is_mounted(&self) -> bool {
         self.session.is_some() && our_mounts().contains(&self.mountpoint)
     }
 
-    /// Anzahl gerade geöffneter Dateien.
+    /// Number of currently open files.
     pub fn open_files(&self) -> usize {
         self.shared.lock().handles.len()
     }
@@ -1241,15 +1240,15 @@ impl Drive {
         if let Some(t) = self.committer.take() {
             let _ = t.join();
         }
-        // Alles speichern, danach nimmt das Laufwerk nichts mehr an.
+        // Save everything; after that the drive accepts nothing more.
         self.shared.close();
-        // Hält noch ein Programm das Laufwerk offen (z. B. ein Dateimanager-Fenster), würde das
-        // Aushängen sonst bis zu 5 s darauf warten.
+        // If a program still holds the drive open (e.g. a file manager window), unmounting would
+        // otherwise wait up to 5 s for it.
         if let Some(dev) = self.dev {
             abort_and_unmount(&self.mountpoint, dev);
         }
         let result = match session.umount_and_join() {
-            // Noch in Benutzung (z. B. ein Terminal steht im Ordner): ist trotzdem schon ausgehängt.
+            // Still in use (e.g. a terminal is inside the folder): it is unmounted anyway.
             Err(e) if e.raw_os_error() == Some(libc::EBUSY) => Ok(()),
             r => r,
         };
@@ -1297,17 +1296,17 @@ mod tests {
 
     #[test]
     fn mountinfo_escapes() {
-        assert_eq!(unescape_mountinfo("/home/a\\040b/Tresore/Privat"), "/home/a b/Tresore/Privat");
-        assert_eq!(clean_name(" .Geheim/Sachen "), "Geheim-Sachen");
-        assert_eq!(clean_name("..."), "Tresor");
+        assert_eq!(unescape_mountinfo("/home/a\\040b/Vaults/Private"), "/home/a b/Vaults/Private");
+        assert_eq!(clean_name(" .Secret/Stuff "), "Secret-Stuff");
+        assert_eq!(clean_name("..."), "Vault");
     }
 
     #[test]
     fn uri_like_glib() {
-        // Erwartung von `gio info` (GLib) für denselben Pfad.
+        // What `gio info` (GLib) reports for the same path.
         assert_eq!(
-            thumbnails::file_uri(Path::new("/tmp/x/Verträge #1 [alt];(x) ~a+b@c=d.txt")),
-            "file:///tmp/x/Vertr%C3%A4ge%20%231%20%5Balt%5D%3B(x)%20~a+b@c=d.txt"
+            thumbnails::file_uri(Path::new("/tmp/x/Café #1 [old];(x) ~a+b@c=d.txt")),
+            "file:///tmp/x/Caf%C3%A9%20%231%20%5Bold%5D%3B(x)%20~a+b@c=d.txt"
         );
     }
 }

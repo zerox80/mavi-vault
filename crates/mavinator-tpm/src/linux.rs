@@ -142,9 +142,9 @@ impl Tpm2 {
         Context::new(self.tcti.clone()).map_err(|e| {
             SealError::Unavailable(match std::fs::File::open(DEVICE) {
                 Err(io) if io.kind() == std::io::ErrorKind::PermissionDenied => {
-                    "keine Berechtigung für /dev/tpmrm0 (Benutzer muss in der Gruppe 'tss' sein)".into()
+                    "no permission for /dev/tpmrm0 (user must be in the group 'tss')".into()
                 }
-                Err(io) if io.kind() == std::io::ErrorKind::NotFound => "kein TPM 2.0 gefunden".into(),
+                Err(io) if io.kind() == std::io::ErrorKind::NotFound => "no TPM 2.0 found".into(),
                 _ => e.to_string(),
             })
         })
@@ -179,7 +179,7 @@ impl Tpm2 {
         let data = res.map_err(map_auth)?;
         let bytes: &[u8] = data.value();
         if bytes.len() != 32 {
-            return Err(other("unerwartete Länge der entsiegelten Daten"));
+            return Err(other("unexpected length of the unsealed data"));
         }
         let mut key = Zeroizing::new([0u8; 32]);
         key.copy_from_slice(bytes);
@@ -235,7 +235,7 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "braucht echtes TPM"]
+    #[ignore = "needs a real TPM"]
     fn seal_unseal_roundtrip() {
         let tpm = Tpm2::open().unwrap();
         let secret = [42u8; 32];
@@ -246,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "verbraucht einen Fehlversuch des TPM-Wörterbuchschutzes"]
+    #[ignore = "uses up a failed attempt of the TPM dictionary-attack protection"]
     fn wrong_pin_is_reported() {
         let tpm = Tpm2::open().unwrap();
         let sealed = tpm.seal(&[1u8; 32], Some(b"246810")).unwrap();
@@ -254,7 +254,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "braucht echtes TPM"]
+    #[ignore = "needs a real TPM"]
     fn foreign_blob_is_wrong_device() {
         let tpm = Tpm2::open().unwrap();
         let mut sealed = tpm.seal(&[1u8; 32], None).unwrap();

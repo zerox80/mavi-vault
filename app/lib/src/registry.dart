@@ -8,8 +8,8 @@ import 'package:path_provider/path_provider.dart';
 import 'location.dart';
 import 'rust/api/vault.dart' show isVault;
 
-/// Ein bekannter Tresor in der Liste der App. Der Tresor selbst ist nur ein Ordner irgendwo auf
-/// der Platte (z. B. auf der externen SSD); die App merkt sich nur, wo er liegt.
+/// A known vault in the app's list. The vault itself is just a folder somewhere on disk
+/// (e.g. on the external SSD); the app only remembers where it is.
 class VaultEntry {
   VaultEntry({required this.path, required this.name, this.lastOpened});
 
@@ -17,11 +17,11 @@ class VaultEntry {
   String name;
   DateTime? lastOpened;
 
-  /// Nur für Dokument-Orte (Android, USB): Ergebnis der letzten Prüfung durch
-  /// [VaultRegistry.refresh], weil sie sich nur asynchron prüfen lassen.
+  /// Only for document locations (Android, USB): result of the last check by
+  /// [VaultRegistry.refresh], because they can only be checked asynchronously.
   bool? _reachable;
 
-  /// Liegt der Tresor-Ordner gerade erreichbar vor (Laufwerk angeschlossen)?
+  /// Is the vault folder reachable right now (drive connected)?
   bool get available => isDocumentLocation(path)
       ? (_reachable ?? false)
       : File(p.join(path, 'vault.json')).existsSync() || File(p.join(path, 'vault.json.bak')).existsSync();
@@ -43,8 +43,8 @@ class VaultEntry {
       };
 }
 
-/// Liste der Tresore, gespeichert als `vaults.json` im Anwendungsordner. Enthält keine
-/// Geheimnisse, nur Pfade und Anzeigenamen.
+/// List of vaults, saved as `vaults.json` in the app's support folder. Contains no secrets,
+/// only paths and display names.
 class VaultRegistry extends ChangeNotifier {
   VaultRegistry._(this._file);
 
@@ -60,17 +60,17 @@ class VaultRegistry extends ChangeNotifier {
         r._entries.add(VaultEntry.fromJson(e as Map<String, dynamic>));
       }
     } on PathNotFoundException {
-      // Erster Start.
+      // First start.
     } catch (e) {
-      debugPrint('vaults.json nicht lesbar: $e');
+      debugPrint('Cannot read vaults.json: $e');
     }
     return r;
   }
 
   static String normalize(String path) => isDocumentLocation(path) ? path : p.normalize(p.absolute(path));
 
-  /// Prüft Tresore auf USB-Laufwerken (Android) neu; die übrigen prüft [VaultEntry.available]
-  /// direkt.
+  /// Re-checks vaults on USB drives (Android); [VaultEntry.available] checks the others
+  /// directly.
   Future<void> refresh() async {
     var changed = false;
     for (final e in List.of(_entries)) {
@@ -89,7 +89,7 @@ class VaultRegistry extends ChangeNotifier {
     if (changed) notifyListeners();
   }
 
-  /// Zuletzt geöffnete zuerst, dann alphabetisch.
+  /// Most recently opened first, then alphabetically.
   List<VaultEntry> get entries {
     final l = List.of(_entries);
     l.sort((a, b) {
@@ -114,7 +114,7 @@ class VaultRegistry extends ChangeNotifier {
     if (e == null) {
       final n = normalize(path);
       e = VaultEntry(path: n, name: name ?? locationName(n));
-      if (isDocumentLocation(n)) e._reachable = true; // gerade erst gewählt bzw. angelegt
+      if (isDocumentLocation(n)) e._reachable = true; // just picked or created
       _entries.add(e);
     } else if (name != null) {
       e.name = name;
@@ -138,7 +138,7 @@ class VaultRegistry extends ChangeNotifier {
     await _save();
   }
 
-  /// Nimmt den Tresor nur aus der Liste. Der Ordner bleibt unangetastet.
+  /// Only removes the vault from the list. The folder is left untouched.
   Future<void> remove(String path) async {
     _entries.removeWhere((e) => e.path == normalize(path));
     await _save();

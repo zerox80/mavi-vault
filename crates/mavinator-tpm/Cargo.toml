@@ -1,6 +1,6 @@
 [package]
 name = "mavinator-tpm"
-description = "TPM-2.0-Schlüssel-Slot (Linux) für mavinator"
+description = "TPM 2.0 key slot (Linux) for mavinator"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

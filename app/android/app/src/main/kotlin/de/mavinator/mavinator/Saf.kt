@@ -10,31 +10,31 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.util.Collections
 
-/** Es gibt schon eine Datei mit diesem Namen (wird in Rust zu io::ErrorKind::AlreadyExists). */
+/** A file with this name already exists (becomes io::ErrorKind::AlreadyExists in Rust). */
 class SafExists(path: String) : IOException(path)
 
 /**
- * Tresor-Ordner auf USB-Laufwerken und SD-Karten.
+ * Vault folders on USB drives and SD cards.
  *
- * Android gibt Apps für solche Laufwerke keine Pfade, auch nicht mit „Zugriff auf alle Dateien“,
- * sondern nur Dokument-URIs (Storage Access Framework). Der Rust-Kern ruft diese Funktionen über
- * JNI auf (app/rust/src/saf.rs). Dateiinhalte liest und schreibt er selbst über die
- * Dateideskriptoren, die [open] und [create] liefern.
+ * For such drives Android gives apps no paths, not even with "All files access", only
+ * document URIs (Storage Access Framework). The Rust core calls these functions through JNI
+ * (app/rust/src/saf.rs). It reads and writes file contents itself through the file
+ * descriptors that [open] and [create] return.
  *
- * Ein Ort (`base`) ist die Dokument-URI eines Ordners in einem freigegebenen Baum, `rel` ein mit
- * `/` getrennter Pfad darunter. Beim Anbieter com.android.externalstorage.documents lautet die
- * Dokument-ID „<Laufwerk>:<Pfad>“, Kinder lassen sich deshalb ohne Suche adressieren.
+ * A location (`base`) is the document URI of a folder in a granted tree, `rel` a
+ * `/`-separated path below it. With the provider com.android.externalstorage.documents the
+ * document ID is "<drive>:<path>", so children can be addressed without a lookup.
  */
 object Saf {
     private lateinit var resolver: ContentResolver
 
-    /** Ordner, die es sicher schon gibt; spart Abfragen beim Anlegen vieler Dateien. */
+    /** Folders that certainly exist already; saves queries when creating many files. */
     private val knownDirs: MutableSet<String> = Collections.synchronizedSet(HashSet())
 
     fun init(context: Context) {
         resolver = context.applicationContext.contentResolver
-        // Dieselbe Bibliothek, die Flutter für den Rust-Kern lädt; hier nur, damit Rust die
-        // Java-VM kennt und diese Klasse aufrufen kann.
+        // The same library that Flutter loads for the Rust core; loaded here only so that Rust
+        // knows the Java VM and can call this class.
         System.loadLibrary("mavinator_bridge")
         nativeInit()
     }
@@ -42,9 +42,9 @@ object Saf {
     @JvmStatic
     external fun nativeInit()
 
-    // ---- Orte ----------------------------------------------------------------------------------
+    // ---- Locations -----------------------------------------------------------------------------
 
-    /** Dokument-Ort für einen Ordner, den der Benutzer als Baum freigegeben hat. */
+    /** Document location for a folder that the user has granted as a tree. */
     fun locationOfTree(tree: Uri): String =
         DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree)).toString()
 
@@ -69,15 +69,15 @@ object Saf {
     private fun exists(u: Uri): Boolean = try {
         resolver.query(u, arrayOf(Document.COLUMN_DOCUMENT_ID), null, null, null)?.use { it.moveToFirst() } ?: false
     } catch (e: Exception) {
-        // Fehlende Dokumente meldet der Anbieter je nach Version als Ausnahme.
+        // Depending on the version, the provider reports missing documents as an exception.
         false
     }
 
-    /** Ausnahme beim Zugriff auf [u]: Fehlt das Dokument, wird daraus FileNotFoundException. */
+    /** Exception when accessing [u]: a missing document becomes FileNotFoundException. */
     private fun explain(u: Uri, e: Exception): Exception =
         if (e is FileNotFoundException || exists(u)) e else FileNotFoundException(idOf(u))
 
-    /** Legt die Ordner von [dir] an, falls nötig, und liefert die URI des letzten. */
+    /** Creates the folders of [dir] if needed and returns the URI of the last one. */
     @Synchronized
     private fun mkdirs(base: String, dir: String): Uri {
         var rel = ""
@@ -89,10 +89,10 @@ object Saf {
             if (!knownDirs.contains(key)) {
                 if (!exists(next)) {
                     val made = DocumentsContract.createDocument(resolver, cur, Document.MIME_TYPE_DIR, part)
-                        ?: throw IOException("Ordner „$rel“ konnte nicht angelegt werden")
+                        ?: throw IOException("Could not create folder \"$rel\"")
                     if (idOf(made) != key) {
                         DocumentsContract.deleteDocument(resolver, made)
-                        throw IOException("Ordner „$rel“ konnte nicht angelegt werden (Name belegt)")
+                        throw IOException("Could not create folder \"$rel\" (name taken)")
                     }
                 }
                 knownDirs.add(key)
@@ -104,18 +104,18 @@ object Saf {
 
     private fun newFile(parent: Uri, target: Uri, name: String): Uri {
         val made = DocumentsContract.createDocument(resolver, parent, "application/octet-stream", name)
-            ?: throw IOException("„$name“ konnte nicht angelegt werden")
+            ?: throw IOException("Could not create \"$name\"")
         if (idOf(made) != idOf(target)) {
-            // Der Anbieter hat den Namen geändert, weil es ihn schon gab („x (1)“).
+            // The provider changed the name because it already existed ("x (1)").
             DocumentsContract.deleteDocument(resolver, made)
             throw SafExists(idOf(target))
         }
         return made
     }
 
-    // ---- Von Rust aufgerufen -------------------------------------------------------------------
+    // ---- Called from Rust ----------------------------------------------------------------------
 
-    /** Öffnet eine Datei und gibt den Dateideskriptor ab (Rust schließt ihn). */
+    /** Opens a file and hands over the file descriptor (Rust closes it). */
     @JvmStatic
     fun open(base: String, rel: String, mode: String): Int {
         val u = uri(base, rel)
@@ -127,7 +127,7 @@ object Saf {
         }
     }
 
-    /** Legt eine neue Datei an (Fehler, wenn es sie gibt) samt Ordnern und öffnet sie zum Schreiben. */
+    /** Creates a new file (error if it exists) including its folders and opens it for writing. */
     @JvmStatic
     fun create(base: String, rel: String): Int {
         val (dir, name) = split(rel)
@@ -135,14 +135,14 @@ object Saf {
         val target = uri(base, rel)
         if (exists(target)) throw SafExists(rel)
         val made = newFile(parent, target, name)
-        val pfd = resolver.openFileDescriptor(made, "w") ?: throw IOException("„$rel“ lässt sich nicht öffnen")
+        val pfd = resolver.openFileDescriptor(made, "w") ?: throw IOException("Cannot open \"$rel\"")
         return pfd.detachFd()
     }
 
     /**
-     * Ersetzt eine kleine Datei: erst vollständig als „.<Name>.tmp“ schreiben, dann das Original
-     * löschen und umbenennen. Ein Dokument-Anbieter kann nicht atomar ersetzen; bricht es genau
-     * dazwischen ab, liegt der neue Inhalt in der .tmp-Datei (und der Tresor-Kopf hat seine .bak).
+     * Replaces a small file: first write it completely as ".<name>.tmp", then delete the original
+     * and rename. A document provider cannot replace atomically; if it aborts exactly in between,
+     * the new content is in the .tmp file (and the vault header has its .bak).
      */
     @JvmStatic
     fun replace(base: String, rel: String, data: ByteArray) {
@@ -152,7 +152,7 @@ object Saf {
         val tmp = uri(base, if (dir.isEmpty()) tmpName else "$dir/$tmpName")
         if (exists(tmp)) DocumentsContract.deleteDocument(resolver, tmp)
         val made = newFile(parent, tmp, tmpName)
-        (resolver.openFileDescriptor(made, "w") ?: throw IOException("„$rel“ lässt sich nicht schreiben")).use { pfd ->
+        (resolver.openFileDescriptor(made, "w") ?: throw IOException("Cannot write \"$rel\"")).use { pfd ->
             val out = FileOutputStream(pfd.fileDescriptor)
             out.write(data)
             out.flush()
@@ -161,15 +161,15 @@ object Saf {
         val target = uri(base, rel)
         if (exists(target)) DocumentsContract.deleteDocument(resolver, target)
         val renamed = DocumentsContract.renameDocument(resolver, made, name) ?: made
-        if (idOf(renamed) != idOf(target)) throw IOException("„$rel“ konnte nicht ersetzt werden")
+        if (idOf(renamed) != idOf(target)) throw IOException("Could not replace \"$rel\"")
     }
 
-    /** Löscht eine Datei oder einen Ordner samt Inhalt. */
+    /** Deletes a file or a folder including its contents. */
     @JvmStatic
     fun remove(base: String, rel: String) {
         val u = uri(base, rel)
         try {
-            if (!DocumentsContract.deleteDocument(resolver, u)) throw IOException("„$rel“ konnte nicht gelöscht werden")
+            if (!DocumentsContract.deleteDocument(resolver, u)) throw IOException("Could not delete \"$rel\"")
         } catch (e: Exception) {
             throw explain(u, e)
         }
@@ -177,7 +177,7 @@ object Saf {
         synchronized(knownDirs) { knownDirs.removeAll { it == id || it.startsWith("$id/") } }
     }
 
-    /** Namen der Einträge eines Ordners; leer, wenn es ihn nicht gibt. */
+    /** Names of the entries of a folder; empty if it does not exist. */
     @JvmStatic
     fun list(base: String, rel: String): Array<String> {
         val u = uri(base, rel)
@@ -194,17 +194,17 @@ object Saf {
         }
     }
 
-    /** Gibt es den Ordner bzw. die Datei? */
+    /** Does the folder or file exist? */
     @JvmStatic
     fun exists(base: String, rel: String): Boolean = exists(uri(base, rel))
 
-    /** Legt einen Ordner an (samt Zwischenordnern), falls es ihn noch nicht gibt. */
+    /** Creates a folder (including intermediate folders) if it does not exist yet. */
     @JvmStatic
     fun mkdir(base: String, rel: String) {
         mkdirs(base, rel)
     }
 
-    /** Ort eines Unterordners. */
+    /** Location of a subfolder. */
     @JvmStatic
     fun child(base: String, rel: String): String = uri(base, rel).toString()
 }

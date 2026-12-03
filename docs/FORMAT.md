@@ -1,135 +1,134 @@
-# mavinator – Tresor-Format v1
+# mavinator – vault format v1
 
-Ein Tresor ist ein **normaler Ordner**. Backup = Ordner kopieren. Alle Dateinamen im Ordner sind
-ASCII (Kleinbuchstaben, Ziffern, `.`), deshalb funktioniert er auf ext4, btrfs, NTFS, exFAT, APFS,
-über Android-SAF und die iOS-Dateien-App.
+A vault is an **ordinary folder**. Backup = copy the folder. All file names in the folder are
+ASCII (lowercase letters, digits, `.`), so it works on ext4, btrfs, NTFS, exFAT, APFS,
+via Android SAF and the iOS Files app.
 
 ```
-<tresor>/
-├── vault.json              Kopf: Version, Tresor-ID, Schlüssel-Slots (unverschlüsselt, ohne Geheimnisse)
-├── vault.json.bak          identische Zweitkopie des Kopfs
+<vault>/
+├── vault.json              header: version, vault ID, key slots (unencrypted, no secrets)
+├── vault.json.bak          identical second copy of the header
 ├── index/
-│   └── 00000000000000000007.idx   verschlüsselter Index, Generation 7 (die letzten 3 bleiben erhalten)
+│   └── 00000000000000000007.idx   encrypted index, generation 7 (the last 3 are kept)
 └── blobs/
-    └── 3f/3fa9…(32 hex)     verschlüsselter Dateiinhalt, eine Datei pro Dateiversion
+    └── 3f/3fa9…(32 hex)     encrypted file content, one file per file version
 ```
 
-## Primitive
+## Primitives
 
-| Zweck | Verfahren |
+| Purpose | Scheme |
 |---|---|
-| Verschlüsselung | XChaCha20-Poly1305, 192-Bit-Zufallsnonce pro Nachricht |
-| Schlüsselableitung | HKDF-SHA256 |
-| Passwort | Argon2id v1.3, Standard 256 MiB / 3 Durchläufe / 4 Lanes (pro Slot gespeichert) |
-| Wiederherstellungsschlüssel | 256 Bit Zufall, angezeigt als 24 BIP-39-Wörter (mit Prüfsumme) |
-| TPM | versiegeltes Objekt unter dem Standard-SRK (ECC P-256), PIN als authValue, Wörterbuchschutz aktiv |
+| Encryption | XChaCha20-Poly1305, 192-bit random nonce per message |
+| Key derivation | HKDF-SHA256 |
+| Password | Argon2id v1.3, default 256 MiB / 3 passes / 4 lanes (stored per slot) |
+| Recovery key | 256 random bits, shown as 24 BIP-39 words (with checksum) |
+| TPM | sealed object under the standard SRK (ECC P-256), PIN as authValue, dictionary-attack protection active |
 
-Alle Implementierungen stammen aus RustCrypto bzw. tpm2-tss; eigene Kryptografie gibt es nicht.
-`encode(a, b, …)` bedeutet: jedes Teil mit u32-Länge (big endian) davor, aneinandergehängt.
+All implementations come from RustCrypto or tpm2-tss; there is no custom cryptography.
+`encode(a, b, …)` means: each part prefixed with its length as u32 (big endian), concatenated.
 
-## Schlüssel-Hierarchie
+## Key hierarchy
 
 ```
-Hauptschlüssel MK (256 Bit Zufall, nie gespeichert, nur eingepackt in Slots)
-├── Index-Schlüssel = HKDF(ikm=MK, salt=tresor_id, info="mavinator/v1/index-key")
-└── Blob-Schlüssel  = HKDF(ikm=MK, salt=tresor_id, info="mavinator/v1/blob-key")
+Master key MK (256 random bits, never stored, only wrapped in slots)
+├── Index key = HKDF(ikm=MK, salt=vault_id, info="mavinator/v1/index-key")
+└── Blob key  = HKDF(ikm=MK, salt=vault_id, info="mavinator/v1/blob-key")
 ```
 
-## Schlüssel-Slots (`vault.json`)
+## Key slots (`vault.json`)
 
-Jeder Slot enthält `wrapped_key = nonce ‖ XChaCha20-Poly1305(KEK, MK, aad)` mit
-`aad = encode("mavinator/v1/slot", tresor_id, slot_id, art, Parameter…)`. Die AAD bindet den
-eingepackten Schlüssel an Tresor, Slot und dessen Parameter (Salt, Argon2-Werte, Hash des TPM-Blobs).
-Das `label` ist nicht authentifiziert (nur Anzeige).
+Each slot contains `wrapped_key = nonce ‖ XChaCha20-Poly1305(KEK, MK, aad)` with
+`aad = encode("mavinator/v1/slot", vault_id, slot_id, kind, params…)`. The AAD binds the
+wrapped key to the vault, the slot and its parameters (salt, Argon2 values, hash of the TPM blob).
+The `label` is not authenticated (display only).
 
-| `kind` | KEK | Portabel |
+| `kind` | KEK | Portable |
 |---|---|---|
-| `recovery` | HKDF(Wiederherstellungs-Entropie, salt, "mavinator/v1/recovery-kek") | ja |
-| `passphrase` | Argon2id(Passwort, salt, Parameter) | ja |
-| `hardware` | 256 Bit Zufall, vom Hardware-Schlüsselspeicher versiegelt (`backend`: `tpm2`, später `android-keystore`, `secure-enclave`, `windows-tpm`) | nein, nur auf diesem Gerät |
+| `recovery` | HKDF(recovery entropy, salt, "mavinator/v1/recovery-kek") | yes |
+| `passphrase` | Argon2id(password, salt, params) | yes |
+| `hardware` | 256 random bits, sealed by the hardware key store (`backend`: `tpm2`, later `android-keystore`, `secure-enclave`, `windows-tpm`) | no, only on this device |
 
-Regel: Es muss immer mindestens ein portabler Slot existieren. Sonst wäre der Tresor nach einem
-Reset, einem TPM-Clear oder auf einem neuen Gerät verloren.
+Rule: there must always be at least one portable slot. Otherwise the vault would be lost after a
+reset, a TPM clear or on a new device.
 
-### TPM-2.0-Blob (`backend = "tpm2"`)
+### TPM 2.0 blob (`backend = "tpm2"`)
 
 `"MVT2" ‖ 0x01 ‖ u16 len ‖ TPM2B_PUBLIC ‖ u16 len ‖ TPM2B_PRIVATE`
 
-- Elternschlüssel: SRK-Vorlage (ECC NIST P-256, AES-128-CFB, `restricted|decrypt|noDA`) in der
-  Owner-Hierarchie. Er wird bei jedem Zugriff aus dem TPM-Seed neu erzeugt und ändert sich nur durch
-  einen TPM-Clear.
-- Versiegeltes Objekt: KeyedHash, `fixedTPM|fixedParent|userWithAuth`, **ohne** `noDA`.
-- authValue = SHA-256("mavinator/v1/tpm-pin\0" ‖ PIN). Eine falsche PIN erhöht den
-  Fehlversuchszähler des TPM (bei diesem Gerät: Sperre nach 32 Fehlversuchen, −1 alle 2 h).
-- `TPM2_Create` und `TPM2_Unseal` laufen in einer gesalzenen HMAC-Sitzung mit Parameter-
-  Verschlüsselung in beide Richtungen. Damit sind PIN und KEK auf dem Bus zwischen CPU und TPM-Chip
-  nicht im Klartext lesbar.
+- Parent key: SRK template (ECC NIST P-256, AES-128-CFB, `restricted|decrypt|noDA`) in the
+  owner hierarchy. It is regenerated from the TPM seed on every access and changes only through
+  a TPM clear.
+- Sealed object: KeyedHash, `fixedTPM|fixedParent|userWithAuth`, **without** `noDA`.
+- authValue = SHA-256("mavinator/v1/tpm-pin\0" ‖ PIN). A wrong PIN increments the TPM's
+  failed-attempt counter (on this device: lockout after 32 failed attempts, −1 every 2 h).
+- `TPM2_Create` and `TPM2_Unseal` run in a salted HMAC session with parameter
+  encryption in both directions. As a result, PIN and KEK cannot be read in plaintext on the bus
+  between CPU and TPM chip.
 
 ## Index
 
-Datei: `"MVIX" ‖ 0x01 ‖ nonce ‖ XChaCha20-Poly1305(Index-Schlüssel, JSON, aad)`
-mit `aad = encode("mavinator/v1/index", tresor_id, generation_u64_be)`.
+File: `"MVIX" ‖ 0x01 ‖ nonce ‖ XChaCha20-Poly1305(index key, JSON, aad)`
+with `aad = encode("mavinator/v1/index", vault_id, generation_u64_be)`.
 
-Inhalt (JSON): `{ "generation": n, "entries": { "<pfad>": {"type":"dir","mtime":…} | {"type":"file","size":…,"mtime":…,"blob":"<32 hex>"} } }`
+Content (JSON): `{ "generation": n, "entries": { "<path>": {"type":"dir","mtime":…} | {"type":"file","size":…,"mtime":…,"blob":"<32 hex>"} } }`
 
-- Jede Änderung schreibt eine **neue** Datei (nie Überschreiben). Danach werden Generationen gelöscht,
-  die älter als die letzten 3 sind.
-- Beim Öffnen gewinnt die neueste Generation, die sich entschlüsseln lässt. Ein abgebrochenes Speichern
-  oder eine halb kopierte Datei kostet daher höchstens die letzte Änderung.
+- Every change writes a **new** file (never overwrites). Afterwards, generations older than the
+  last 3 are deleted.
+- On open, the newest generation that can be decrypted wins. An interrupted save or a half-copied
+  file therefore costs at most the last change.
 
-## Blobs (Dateiinhalte)
+## Blobs (file contents)
 
 ```
-Kopf (24 Byte): "MVBL" ‖ 0x01 ‖ 16 (log2 Chunkgröße) ‖ 0x0000 ‖ blob_id (16 Byte)
-Chunk i:        nonce (24) ‖ XChaCha20-Poly1305(Blob-Schlüssel, Klartext ≤ 64 KiB, aad) ‖ tag (16)
-aad_i:          Kopf ‖ i (u64 BE) ‖ letzter-Chunk-Flag (u8)
+Header (24 bytes): "MVBL" ‖ 0x01 ‖ 16 (log2 chunk size) ‖ 0x0000 ‖ blob_id (16 bytes)
+Chunk i:           nonce (24) ‖ XChaCha20-Poly1305(blob key, plaintext ≤ 64 KiB, aad) ‖ tag (16)
+aad_i:             header ‖ i (u64 BE) ‖ last-chunk flag (u8)
 ```
 
-- Alle Chunks außer dem letzten sind genau 64 KiB groß. Eine leere Datei besteht aus einem leeren letzten Chunk.
-- Die AAD bindet jeden Chunk an seinen Blob und seine Position. Vertauschen, Umsortieren,
-  Abschneiden an einer Chunk-Grenze und Austauschen ganzer Blob-Dateien werden erkannt.
-- Eine geänderte Datei bekommt einen neuen Blob. Der alte wird erst gelöscht, nachdem der neue Index
-  gespeichert ist.
+- All chunks except the last are exactly 64 KiB. An empty file consists of one empty last chunk.
+- The AAD binds each chunk to its blob and its position. Swapping, reordering, truncation at a
+  chunk boundary and replacing whole blob files are detected.
+- A changed file gets a new blob. The old one is deleted only after the new index has been
+  saved.
 
-## Was ein Angreifer mit dem Ordner sieht
+## What an attacker with the folder can see
 
-- Anzahl der Dateien und ihre genauen Größen (keine Auffüllung in v1), ungefähre Größe des Index
-- Zeitpunkte, zu denen Dateien geschrieben wurden (Dateisystem-Zeitstempel der Blobs)
-- welche Arten von Slots es gibt
-- **nicht:** Datei- und Ordnernamen, Struktur, Inhalte, Änderungszeiten innerhalb des Tresors
+- Number of files and their exact sizes (no padding in v1), approximate size of the index
+- Times at which files were written (file system timestamps of the blobs)
+- Which kinds of slots exist
+- **Not:** file and folder names, structure, contents, modification times inside the vault
 
-## Bekannte Grenzen v1
+## Known limitations of v1
 
-- **Rollback:** Wer Schreibzugriff auf den Ordner hat, kann ältere, gültige Index-Generationen oder
-  Blob-Dateien zurückspielen. Manipulation fällt auf, ein Zurücksetzen auf einen alten Stand nicht.
-- **Entfernte Slots** bleiben in alten Backups erhalten. Ein geleakter Wiederherstellungsschlüssel
-  öffnet also weiterhin alte Kopien.
-- **Nur ein Schreiber gleichzeitig.** Den Tresor nicht auf zwei Geräten zugleich bearbeiten.
-- Der entsperrte Hauptschlüssel liegt im RAM des laufenden Programms. Gegen Schadsoftware auf dem
-  entsperrten Gerät hilft keine Verschlüsselung.
+- **Rollback:** Anyone with write access to the folder can put back older, valid index generations
+  or blob files. Tampering is detected; a rollback to an old state is not.
+- **Removed slots** remain in old backups. A leaked recovery key therefore still opens old
+  copies.
+- **Only one writer at a time.** Do not edit the vault on two devices at the same time.
+- The unlocked master key is held in the RAM of the running program. No encryption protects
+  against malware on the unlocked device.
 
-## Laufwerk (FUSE)
+## Drive (FUSE)
 
-Ein entsperrter Tresor kann als Laufwerk eingehängt werden (`mavinator mount`, in der App
-automatisch). Am Format ändert das nichts: Das Laufwerk schreibt dieselben Blobs und denselben
-Index wie die App.
+An unlocked vault can be mounted as a drive (`mavinator mount`; automatic in the app). This
+does not change the format: the drive writes the same blobs and the same index as the app.
 
-- Dateien, die von vorn nach hinten geschrieben werden (Kopieren, Speichern), werden beim Schreiben
-  in 64-KiB-Blöcken verschlüsselt. Es landet kein Klartext auf der Platte.
-- Schreibt ein Programm kreuz und quer in eine Datei, legt das Laufwerk bis zum Schließen eine
-  unverschlüsselte Arbeitskopie an. Sie ist eine namenlose Datei (`O_TMPFILE`) in
-  `$XDG_RUNTIME_DIR`, also im RAM, und verschwindet spätestens mit dem Programm. RAM kann in den
-  Auslagerungsspeicher wandern, deshalb sollte Swap verschlüsselt sein.
-- Der Index wird gebündelt geschrieben: 1 s nach der letzten Änderung, spätestens nach 5 s, sofort
-  bei `fsync` und beim Aushängen.
-- Das Laufwerk sieht nur der eigene Benutzer (kein `allow_other`). root sieht alles.
-- Beim Sperren wird erst alles gespeichert, dann die FUSE-Verbindung getrennt (fusectl `abort`).
-  Programme, die das Laufwerk noch offen halten (z. B. ein Dateimanager-Fenster), kommen danach
-  nicht mehr an Inhalte. Was sie schon gelesen haben, kann noch in ihrem Speicher liegen.
-- **Spuren außerhalb des Tresors:** Programme, die Dateien aus dem Laufwerk öffnen, können Namen
-  oder Inhalte anderswo ablegen, z. B. die Liste zuletzt benutzter Dateien
-  (`~/.local/share/recently-used.xbel`), Sicherungs- und Auslagerungsdateien von Editoren oder
-  Vorschaubilder. Vorschaubilder nach dem freedesktop-Standard (`~/.cache/thumbnails`) löscht
-  mavinator beim Sperren für alle Dateien, die über das Laufwerk sichtbar waren.
-- Symbolische und harte Links, Geräte- und Spezialdateien gibt es im Tresor nicht. Namen mit `\`
-  werden abgelehnt.
+- Files written from front to back (copying, saving) are encrypted in 64 KiB blocks while they
+  are being written. No plaintext ends up on disk.
+- If a program writes to a file in random order, the drive keeps an unencrypted working copy
+  until the file is closed. It is a nameless file (`O_TMPFILE`) in `$XDG_RUNTIME_DIR`, i.e. in
+  RAM, and disappears at the latest when the program exits. RAM can be paged out to swap, so swap
+  should be encrypted.
+- The index is written in batches: 1 s after the last change, at the latest after 5 s, and
+  immediately on `fsync` and on unmount.
+- Only your own user can see the drive (no `allow_other`). root can see everything.
+- On lock, everything is saved first, then the FUSE connection is cut (fusectl `abort`).
+  Programs that still hold the drive open (e.g. a file manager window) can no longer reach any
+  contents after that. Whatever they have already read may still be in their memory.
+- **Traces outside the vault:** Programs that open files from the drive may store names or
+  contents elsewhere, e.g. the list of recently used files (`~/.local/share/recently-used.xbel`),
+  editor backup and swap files, or thumbnails. On lock, mavinator deletes thumbnails that follow
+  the freedesktop standard (`~/.cache/thumbnails`) for all files that were visible through the
+  drive.
+- Symbolic and hard links, device files and special files do not exist in the vault. Names
+  containing `\` are rejected.

@@ -12,7 +12,7 @@ import '../ui.dart';
 import 'create_screen.dart';
 import 'unlock_screen.dart';
 
-/// Startseite: alle bekannten Tresore.
+/// Home screen: all known vaults.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.registry});
 
@@ -32,7 +32,7 @@ class _HomeScreenState extends State<HomeScreen> {
     super.initState();
     registry.addListener(_changed);
     registry.refresh();
-    // Laufwerke kommen und gehen: Verfügbarkeit regelmäßig neu anzeigen.
+    // Drives come and go: refresh availability regularly.
     _poll = Timer.periodic(const Duration(seconds: 4), (_) {
       registry.refresh();
       _changed();
@@ -55,7 +55,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _addExisting() async {
-    final dir = await pickFolder(context, 'Tresor-Ordner wählen');
+    final dir = await pickFolder(context, 'Choose vault folder');
     if (dir == null || !mounted) return;
     final VaultEntry entry;
     try {
@@ -65,10 +65,10 @@ class _HomeScreenState extends State<HomeScreen> {
         await showErrorDialog(
           context,
           problem != null
-              ? 'mavinator darf diesen Ordner nicht lesen:\n$dir\n\nAndroid meldet: $problem'
-              : 'In diesem Ordner liegt kein Tresor (vault.json fehlt).\n\n${locationLabel(dir)}\n\n'
-                  'Bitte den Tresor-Ordner selbst wählen, also den Ordner, in dem vault.json liegt.',
-          title: problem != null ? 'Kein Zugriff' : 'Kein Tresor',
+              ? 'mavinator is not allowed to read this folder:\n$dir\n\nThe system reports: $problem'
+              : 'This folder does not contain a vault (vault.json is missing).\n\n${locationLabel(dir)}\n\n'
+                  'Please choose the vault folder itself, i.e. the folder that contains vault.json.',
+          title: problem != null ? 'No access' : 'Not a vault',
         );
         return;
       }
@@ -80,15 +80,15 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) await _open(entry);
   }
 
-  /// Liegt es am fehlenden Zugriff, dass dort kein Tresor gefunden wurde? Liefert dann die
-  /// Fehlermeldung des Systems, sonst `null` (vault.json fehlt wirklich).
+  /// Was no vault found there because of missing access? If so, returns the system's error
+  /// message, otherwise `null` (vault.json really is missing).
   String? _readProblem(String dir) {
     if (isDocumentLocation(dir)) return null;
     try {
       final names = Directory(dir).listSync().map((e) => p.basename(e.path)).toSet();
       if (!names.contains('vault.json')) return null;
       File(p.join(dir, 'vault.json')).openSync().closeSync();
-      return 'vault.json ist da, lässt sich aber nicht lesen.';
+      return 'vault.json exists but cannot be read.';
     } on FileSystemException catch (e) {
       return e.osError?.message ?? e.message;
     }
@@ -99,8 +99,8 @@ class _HomeScreenState extends State<HomeScreen> {
       if (!mounted) return;
       await showErrorDialog(
         context,
-        'Der Ordner ist nicht erreichbar:\n${locationLabel(entry.path)}\n\nIst das Laufwerk angeschlossen?',
-        title: 'Tresor nicht gefunden',
+        "The folder can't be reached:\n${locationLabel(entry.path)}\n\nIs the drive connected?",
+        title: 'Vault not found',
       );
       return;
     }
@@ -112,17 +112,17 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _rename(VaultEntry entry) async {
-    final name = await promptName(context, title: 'Anzeigename ändern', action: 'Speichern', initial: entry.name);
+    final name = await promptName(context, title: 'Change display name', action: 'Save', initial: entry.name);
     if (name != null) await registry.rename(entry.path, name);
   }
 
   Future<void> _forget(VaultEntry entry) async {
     final ok = await confirm(
       context,
-      title: '„${entry.name}“ aus der Liste nehmen?',
-      message: 'Der Tresor-Ordner selbst bleibt unverändert auf der Platte. '
-          'Du kannst ihn jederzeit über „Vorhandenen öffnen“ wieder hinzufügen.',
-      action: 'Aus Liste nehmen',
+      title: 'Remove "${entry.name}" from the list?',
+      message: 'The vault folder itself stays on disk unchanged. '
+          'You can add it again at any time with "Open existing".',
+      action: 'Remove from list',
     );
     if (ok) await registry.remove(entry.path);
   }
@@ -138,7 +138,7 @@ class _HomeScreenState extends State<HomeScreen> {
             TextButton.icon(
               onPressed: _addExisting,
               icon: const Icon(Icons.folder_open),
-              label: const Text('Vorhandenen öffnen'),
+              label: const Text('Open existing'),
             ),
           const SizedBox(width: 8),
         ],
@@ -148,7 +148,7 @@ class _HomeScreenState extends State<HomeScreen> {
           : FloatingActionButton.extended(
               onPressed: _create,
               icon: const Icon(Icons.add),
-              label: const Text('Neuer Tresor'),
+              label: const Text('New vault'),
             ),
       body: entries.isEmpty ? _empty(context) : _list(context, entries),
     );
@@ -164,11 +164,11 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.lock_outline, size: 72, color: Theme.of(context).colorScheme.primary),
             const SizedBox(height: 16),
-            Text('Noch keine Tresore', style: t.headlineSmall),
+            Text('No vaults yet', style: t.headlineSmall),
             const SizedBox(height: 12),
             Text(
-              'Ein Tresor ist ein normaler Ordner, zum Beispiel auf deiner externen SSD. '
-              'Alles darin ist verschlüsselt. Zum Sichern kopierst du einfach den ganzen Ordner.',
+              'A vault is a regular folder, for example on your external SSD. '
+              'Everything in it is encrypted. To back it up, just copy the whole folder.',
               textAlign: TextAlign.center,
               style: t.bodyLarge,
             ),
@@ -176,13 +176,13 @@ class _HomeScreenState extends State<HomeScreen> {
             FilledButton.icon(
               onPressed: _create,
               icon: const Icon(Icons.add),
-              label: const Text('Neuen Tresor anlegen'),
+              label: const Text('Create new vault'),
             ),
             const SizedBox(height: 12),
             OutlinedButton.icon(
               onPressed: _addExisting,
               icon: const Icon(Icons.folder_open),
-              label: const Text('Vorhandenen Tresor öffnen'),
+              label: const Text('Open existing vault'),
             ),
           ]),
         ),
@@ -214,13 +214,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(locationLabel(e.path), maxLines: 1, overflow: TextOverflow.ellipsis),
                       if (!ok)
-                        Text('Nicht gefunden – Laufwerk angeschlossen?', style: TextStyle(color: scheme.error))
+                        Text('Not found. Is the drive connected?', style: TextStyle(color: scheme.error))
                       else if (e.lastOpened != null)
-                        Text('Zuletzt geöffnet: ${formatDateTime(e.lastOpened!)}'),
+                        Text('Last opened: ${formatDateTime(e.lastOpened!)}'),
                     ]),
                     onTap: () => _open(e),
                     trailing: PopupMenuButton<String>(
-                      tooltip: 'Mehr',
+                      tooltip: 'More',
                       onSelected: (v) {
                         switch (v) {
                           case 'rename':
@@ -234,9 +234,9 @@ class _HomeScreenState extends State<HomeScreen> {
                         }
                       },
                       itemBuilder: (_) => [
-                        const PopupMenuItem(value: 'rename', child: Text('Anzeigename ändern…')),
-                        if (ok) const PopupMenuItem(value: 'reveal', child: Text('Ordner im Dateimanager zeigen')),
-                        const PopupMenuItem(value: 'forget', child: Text('Aus Liste nehmen…')),
+                        const PopupMenuItem(value: 'rename', child: Text('Change display name…')),
+                        if (ok) const PopupMenuItem(value: 'reveal', child: Text('Show folder in file manager')),
+                        const PopupMenuItem(value: 'forget', child: Text('Remove from list…')),
                       ],
                     ),
                   );

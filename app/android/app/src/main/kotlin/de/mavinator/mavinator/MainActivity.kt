@@ -17,12 +17,12 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 /**
- * Speicherzugriff für die App.
+ * Storage access for the app.
  *
- * Der Rust-Kern arbeitet mit normalen Pfaden (ein Tresor ist ein Ordner mit vielen Dateien).
- * Deshalb braucht die App unter Android „Zugriff auf alle Dateien“ und eine Ordnerauswahl, die
- * den gewählten Ordner in einen echten Pfad übersetzt – auch auf USB-Laufwerken und SD-Karten.
- * Das Flutter-Plugin file_selector kann das nur für den internen Speicher.
+ * The Rust core works with normal paths (a vault is a folder with many files). That is why
+ * the app needs "All files access" on Android and a folder picker that translates the chosen
+ * folder into a real path – also on USB drives and SD cards. The Flutter plugin file_selector
+ * can only do that for internal storage.
  */
 class MainActivity : FlutterActivity() {
     private var pendingPick: MethodChannel.Result? = null
@@ -54,7 +54,7 @@ class MainActivity : FlutterActivity() {
 
     private fun requestAllFilesAccess(result: MethodChannel.Result) {
         if (hasAllFilesAccess()) return result.success(true)
-        if (pendingAccess != null) return result.error("busy", "Die Anfrage läuft schon.", null)
+        if (pendingAccess != null) return result.error("busy", "The request is already in progress.", null)
         pendingAccess = result
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val intent = Intent(
@@ -64,7 +64,7 @@ class MainActivity : FlutterActivity() {
             try {
                 startActivityForResult(intent, REQ_ACCESS)
             } catch (e: ActivityNotFoundException) {
-                // Manche Geräte kennen nur die allgemeine Liste.
+                // Some devices only know the general list.
                 startActivityForResult(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION), REQ_ACCESS)
             }
         } else {
@@ -76,7 +76,7 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun pickDirectory(result: MethodChannel.Result) {
-        if (pendingPick != null) return result.error("busy", "Die Ordnerauswahl ist schon offen.", null)
+        if (pendingPick != null) return result.error("busy", "The folder picker is already open.", null)
         pendingPick = result
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
@@ -86,7 +86,7 @@ class MainActivity : FlutterActivity() {
             startActivityForResult(intent, REQ_PICK)
         } catch (e: ActivityNotFoundException) {
             pendingPick = null
-            result.error("no_picker", "Auf diesem Gerät gibt es keine Ordnerauswahl.", null)
+            result.error("no_picker", "There is no folder picker on this device.", null)
         }
     }
 
@@ -123,17 +123,17 @@ class MainActivity : FlutterActivity() {
     private class PickError(message: String) : Exception(message)
 
     /**
-     * Gewählter Ordner → Ort für den Rust-Kern.
+     * Chosen folder → location for the Rust core.
      *
-     * Interner Speicher: echter Pfad (dafür gibt es „Zugriff auf alle Dateien“).
-     * USB-Laufwerk oder SD-Karte: Android gibt Apps dort keine Pfade. Dann bleibt es bei der
-     * Dokument-URI, deren Freigabe dauerhaft gemerkt wird; der Kern greift über [Saf] zu.
+     * Internal storage: a real path (that is what "All files access" is for).
+     * USB drive or SD card: Android gives apps no paths there. Then it stays a document URI
+     * whose permission is persisted; the core accesses it through [Saf].
      */
     private fun treeUriToLocation(uri: Uri): String {
         if (uri.authority != EXTERNAL_STORAGE) {
             throw PickError(
-                "Dieser Ordner liegt nicht direkt auf dem Gerät (z. B. in Google Drive oder einer anderen App). " +
-                    "Bitte einen Ordner im internen Speicher, auf der SD-Karte oder auf einem USB-Laufwerk wählen.",
+                "This folder is not stored directly on the device (e.g. in Google Drive or another app). " +
+                    "Please choose a folder in internal storage, on the SD card or on a USB drive.",
             )
         }
         val id = DocumentsContract.getTreeDocumentId(uri)
@@ -154,7 +154,7 @@ class MainActivity : FlutterActivity() {
         return if (rel.isEmpty()) root.path else File(root, rel).path
     }
 
-    /** Anzeigename eines Laufwerks (z. B. „MAVITEST“) anhand seiner Kennung. */
+    /** Display name of a drive (e.g. "MAVITEST") by its identifier. */
     private fun volumeLabel(uuid: String): String? {
         val sm = getSystemService(StorageManager::class.java)
         return sm.storageVolumes.firstOrNull { it.uuid.equals(uuid, ignoreCase = true) }?.getDescription(this)

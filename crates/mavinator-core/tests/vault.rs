@@ -53,7 +53,7 @@ fn create_write_reopen_with_recovery_key() {
     let words = rk.words().join(" ");
     assert_eq!(rk.words().len(), 24);
 
-    let files = [("a.txt", 0usize), ("Fotos/2025/b.jpg", 200_000), ("Fotos/c.bin", 65_536)];
+    let files = [("a.txt", 0usize), ("Photos/2025/b.jpg", 200_000), ("Photos/c.bin", 65_536)];
     for (i, (p, len)) in files.iter().enumerate() {
         v.write_file(p, &mut data(*len, i as u8).as_slice(), Some(1_700_000_000)).unwrap();
     }
@@ -75,9 +75,9 @@ fn create_write_reopen_with_recovery_key() {
             assert_eq!(read(&v, p).unwrap(), data(*len, i as u8), "{p}");
         }
         let root: Vec<_> = v.list("").unwrap().into_iter().map(|e| (e.name, e.is_dir)).collect();
-        assert_eq!(root, vec![("Fotos".into(), true), ("a.txt".into(), false)]);
-        let fotos: Vec<_> = v.list("Fotos").unwrap().into_iter().map(|e| e.name).collect();
-        assert_eq!(fotos, vec!["2025", "c.bin"]);
+        assert_eq!(root, vec![("Photos".into(), true), ("a.txt".into(), false)]);
+        let photos: Vec<_> = v.list("Photos").unwrap().into_iter().map(|e| e.name).collect();
+        assert_eq!(photos, vec!["2025", "c.bin"]);
     }
 }
 
@@ -85,13 +85,13 @@ fn create_write_reopen_with_recovery_key() {
 fn wrong_keys_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let (mut v, _rk) = Vault::create(storage(&dir)).unwrap();
-    v.add_passphrase_slot(b"richtig", "pw", FAST).unwrap();
+    v.add_passphrase_slot(b"correct", "pw", FAST).unwrap();
     drop(v);
 
     let other = RecoveryKey::generate().unwrap();
     assert!(matches!(Vault::unlock(storage(&dir), Unlock::Recovery(&other)), Err(Error::NoMatchingSlot)));
-    assert!(matches!(Vault::unlock(storage(&dir), Unlock::Passphrase(b"falsch")), Err(Error::NoMatchingSlot)));
-    assert!(Vault::unlock(storage(&dir), Unlock::Passphrase(b"richtig")).is_ok());
+    assert!(matches!(Vault::unlock(storage(&dir), Unlock::Passphrase(b"wrong")), Err(Error::NoMatchingSlot)));
+    assert!(Vault::unlock(storage(&dir), Unlock::Passphrase(b"correct")).is_ok());
 
     // A typo in the words is caught by the checksum.
     let mut words = other.words().to_vec();
@@ -106,12 +106,12 @@ fn hardware_slot_device_binding_and_pin() {
     let laptop = FakeHw { device: [1; 32] };
     let phone = FakeHw { device: [2; 32] };
     v.add_hardware_slot(&laptop, Some(b"1234"), "laptop").unwrap();
-    v.write_file("x", &mut &b"geheim"[..], None).unwrap();
+    v.write_file("x", &mut &b"secret"[..], None).unwrap();
     v.commit().unwrap();
     drop(v);
 
     let v = Vault::unlock(storage(&dir), Unlock::Hardware { sealer: &laptop, pin: Some(b"1234") }).unwrap();
-    assert_eq!(read(&v, "x").unwrap(), b"geheim");
+    assert_eq!(read(&v, "x").unwrap(), b"secret");
     drop(v);
 
     let wrong_pin = Vault::unlock(storage(&dir), Unlock::Hardware { sealer: &laptop, pin: Some(b"9999") });
@@ -128,7 +128,7 @@ fn hardware_slot_device_binding_and_pin() {
     v.add_hardware_slot(&phone, Some(b"1234"), "phone").unwrap();
     drop(v);
     let v = Vault::unlock(storage(&dir), Unlock::Hardware { sealer: &phone, pin: Some(b"1234") }).unwrap();
-    assert_eq!(read(&v, "x").unwrap(), b"geheim");
+    assert_eq!(read(&v, "x").unwrap(), b"secret");
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn last_portable_slot_cannot_be_removed() {
     let recovery_id = v.slots().iter().find(|s| matches!(s.kind, SlotKind::Recovery { .. })).unwrap().id.clone();
     assert!(matches!(v.remove_slot(&recovery_id), Err(Error::Policy(_))));
 
-    let (_, rk2) = v.add_recovery_slot("neu").unwrap();
+    let (_, rk2) = v.add_recovery_slot("new").unwrap();
     v.remove_slot(&recovery_id).unwrap();
     drop(v);
     assert!(Vault::unlock(storage(&dir), Unlock::Recovery(&rk2)).is_ok());
@@ -193,9 +193,9 @@ fn tampering_is_detected() {
 fn survives_broken_header_and_broken_latest_index() {
     let dir = tempfile::tempdir().unwrap();
     let (mut v, rk) = Vault::create(storage(&dir)).unwrap();
-    v.write_file("eins", &mut &b"1"[..], None).unwrap();
+    v.write_file("one", &mut &b"1"[..], None).unwrap();
     v.commit().unwrap();
-    v.write_file("zwei", &mut &b"2"[..], None).unwrap();
+    v.write_file("two", &mut &b"2"[..], None).unwrap();
     v.commit().unwrap();
     drop(v);
 
@@ -211,11 +211,11 @@ fn survives_broken_header_and_broken_latest_index() {
     fs::write(newest, bytes).unwrap();
 
     let v = Vault::unlock(storage(&dir), Unlock::Recovery(&rk)).unwrap();
-    assert_eq!(read(&v, "eins").unwrap(), b"1");
-    assert!(matches!(read(&v, "zwei"), Err(Error::NotFound(_))));
+    assert_eq!(read(&v, "one").unwrap(), b"1");
+    assert!(matches!(read(&v, "two"), Err(Error::NotFound(_))));
     let report = v.verify(|_| {}).unwrap();
     assert_eq!(report.skipped_index_generations.len(), 1);
-    // "zwei"'s data block exists but the readable index no longer points to it.
+    // "two"'s data block exists but the readable index no longer points to it.
     assert_eq!(report.orphan_blobs.len(), 1);
 }
 
@@ -226,20 +226,20 @@ fn folders_remove_rename_and_garbage() {
     v.write_file("docs/a/1.txt", &mut &b"1"[..], None).unwrap();
     v.write_file("docs/a/2.txt", &mut &b"2"[..], None).unwrap();
     v.write_file("docs-x", &mut &b"x"[..], None).unwrap();
-    v.mkdir("leer/tief").unwrap();
+    v.mkdir("empty/deep").unwrap();
     assert!(matches!(v.write_file("docs-x/y", &mut &b""[..], None), Err(Error::NotDir(_))));
     assert!(matches!(v.remove("docs", false), Err(Error::DirNotEmpty(_))));
-    v.rename("docs/a", "archiv/2025").unwrap();
-    assert_eq!(read(&v, "archiv/2025/2.txt").unwrap(), b"2");
-    v.write_file("archiv/2025/2.txt", &mut &b"neu"[..], None).unwrap(); // replace
-    assert_eq!(v.remove("archiv", true).unwrap(), 4); // archiv, archiv/2025, 1.txt, 2.txt
+    v.rename("docs/a", "archive/2025").unwrap();
+    assert_eq!(read(&v, "archive/2025/2.txt").unwrap(), b"2");
+    v.write_file("archive/2025/2.txt", &mut &b"new"[..], None).unwrap(); // replace
+    assert_eq!(v.remove("archive", true).unwrap(), 4); // archive, archive/2025, 1.txt, 2.txt
     v.commit().unwrap();
     assert_eq!(v.verify(|_| {}).unwrap().orphan_blobs.len(), 0);
     drop(v);
 
     let v = Vault::unlock(storage(&dir), Unlock::Recovery(&rk)).unwrap();
     let all: Vec<_> = v.walk().map(|(p, _)| p.to_owned()).collect();
-    assert_eq!(all, vec!["docs", "docs-x", "leer", "leer/tief"]);
+    assert_eq!(all, vec!["docs", "docs-x", "empty", "empty/deep"]);
     let blob_files = walkdir_count(&dir.path().join("blobs"));
     assert_eq!(blob_files, 1, "only docs-x's content should remain on disk");
 }
@@ -284,36 +284,36 @@ fn piecewise_write_and_random_reads() {
     let (mut v, rk) = Vault::create(storage(&dir)).unwrap();
     let content = data(3 * 65536 + 1234, 9);
 
-    // In ungleich großen Stücken schreiben, wie es ein Laufwerk tut.
+    // Write in pieces of uneven size, the way a drive does.
     let mut w = v.new_writer().unwrap();
     for piece in content.chunks(4096 + 17) {
         w.write(piece).unwrap();
     }
     assert_eq!(w.len(), content.len() as u64);
     let nb = w.finish().unwrap();
-    v.put_file("Ordner/groß.bin", nb, Some(1_700_000_000)).unwrap();
-    v.set_mtime("Ordner", 1_600_000_000).unwrap();
+    v.put_file("Folder/café.bin", nb, Some(1_700_000_000)).unwrap();
+    v.set_mtime("Folder", 1_600_000_000).unwrap();
     v.commit().unwrap();
 
-    // Verworfene Inhalte hinterlassen nichts.
+    // Discarded content leaves nothing behind.
     let mut w = v.new_writer().unwrap();
-    w.write(b"wird verworfen").unwrap();
+    w.write(b"is discarded").unwrap();
     drop(w);
     let w = v.new_writer().unwrap();
     drop(w.finish().unwrap());
     drop(v);
 
     let v = Vault::unlock(storage(&dir), Unlock::Recovery(&rk)).unwrap();
-    assert_eq!(read(&v, "Ordner/groß.bin").unwrap(), content);
-    assert!(matches!(v.stat("Ordner").unwrap(), Some(mavinator_core::Entry::Dir { mtime: 1_600_000_000 })));
-    let mut r = v.open_reader("Ordner/groß.bin").unwrap();
+    assert_eq!(read(&v, "Folder/café.bin").unwrap(), content);
+    assert!(matches!(v.stat("Folder").unwrap(), Some(mavinator_core::Entry::Dir { mtime: 1_600_000_000 })));
+    let mut r = v.open_reader("Folder/café.bin").unwrap();
     assert_eq!(r.size(), content.len() as u64);
     for (off, len) in [(0, 10), (65530, 20), (65536, 65536), (3 * 65536 + 1000, 5000), (100, 200_000)] {
         let mut buf = vec![0u8; len];
         let n = r.read_at(off as u64, &mut buf).unwrap();
         let end = (off + len).min(content.len());
-        assert_eq!(n, end - off, "Länge bei {off}");
-        assert_eq!(&buf[..n], &content[off..end], "Inhalt bei {off}");
+        assert_eq!(n, end - off, "length at {off}");
+        assert_eq!(&buf[..n], &content[off..end], "content at {off}");
     }
     let mut buf = [0u8; 4];
     assert_eq!(r.read_at(content.len() as u64 + 5, &mut buf).unwrap(), 0);

@@ -1,8 +1,8 @@
 [package]
 name = "mavinator_bridge"
-description = "Brücke zwischen Flutter-App und mavinator-core (flutter_rust_bridge)"
+description = "Bridge between the Flutter app and mavinator-core (flutter_rust_bridge)"
 version = "0.1.0"
-# Der generierte Brückencode ist für Edition 2021 geschrieben.
+# The generated bridge code is written for edition 2021.
 edition = "2021"
 publish = false
 
@@ -16,7 +16,7 @@ mavinator-tpm.workspace = true
 mavinator-mount.workspace = true
 zeroize.workspace = true
 
-# Tresore auf USB-Laufwerken: Android-Dokumentzugriff über die Java-Seite (src/saf.rs).
+# Vaults on USB drives: Android document access through the Java side (src/saf.rs).
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 

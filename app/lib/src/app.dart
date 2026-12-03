@@ -6,7 +6,7 @@ import 'host.dart';
 import 'registry.dart';
 import 'screens/home_screen.dart';
 
-/// Um die ganze App, damit Tests Bildschirmfotos machen können.
+/// Wraps the whole app so tests can take screenshots.
 final screenshotKey = GlobalKey();
 
 class MavinatorApp extends StatefulWidget {
@@ -52,8 +52,8 @@ class _MavinatorAppState extends State<MavinatorApp> {
       theme: _theme(Brightness.light),
       darkTheme: _theme(Brightness.dark),
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      supportedLocales: const [Locale('de'), Locale('en')],
-      locale: const Locale('de'),
+      supportedLocales: const [Locale('en')],
+      locale: const Locale('en'),
       builder: (context, child) => RepaintBoundary(key: screenshotKey, child: child),
       home: HomeScreen(registry: widget.registry),
     );

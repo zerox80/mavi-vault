@@ -2070,22 +2070,22 @@ class OpenVaultImpl extends RustOpaque implements OpenVault {
   Future<void> addTpm({String? pin}) =>
       RustLib.instance.api.crateApiVaultOpenVaultAddTpm(that: this, pin: pin);
 
-  /// Löscht verwaiste Datenblöcke. Gibt die Anzahl zurück.
+  /// Deletes orphaned data blocks. Returns how many.
   Future<PlatformInt64> cleanUp() =>
       RustLib.instance.api.crateApiVaultOpenVaultCleanUp(that: this);
 
   Future<void> createFolder({required String path}) => RustLib.instance.api
       .crateApiVaultOpenVaultCreateFolder(that: this, path: path);
 
-  /// Löscht Datei oder Ordner (mit Inhalt).
+  /// Deletes a file or folder (with its contents).
   Future<PlatformInt64> delete({required String path}) =>
       RustLib.instance.api.crateApiVaultOpenVaultDelete(that: this, path: path);
 
-  /// `None`, wenn nie eingehängt.
+  /// `None` if never mounted.
   Future<DriveStatus?> driveStatus() =>
       RustLib.instance.api.crateApiVaultOpenVaultDriveStatus(that: this);
 
-  /// Entschlüsselt eine Datei oder einen Ordner nach `target_dir/<name>`.
+  /// Decrypts a file or folder to `target_dir/<name>`.
   Future<TransferResult> exportTo({
     required String path,
     required String targetDir,
@@ -2097,7 +2097,7 @@ class OpenVaultImpl extends RustOpaque implements OpenVault {
     overwrite: overwrite,
   );
 
-  /// Kopiert Dateien/Ordner vom Rechner verschlüsselt in den Tresor-Ordner `dest_dir`.
+  /// Copies files/folders from the computer, encrypted, into the folder `dest_dir` in the vault.
   Future<TransferResult> importPaths({
     required List<String> sources,
     required String destDir,
@@ -2116,12 +2116,12 @@ class OpenVaultImpl extends RustOpaque implements OpenVault {
   Future<List<FileEntry>> list({required String dir}) =>
       RustLib.instance.api.crateApiVaultOpenVaultList(that: this, dir: dir);
 
-  /// Hängt das Laufwerk aus, vergisst den Schlüssel und löscht entschlüsselte Arbeitskopien.
+  /// Unmounts the drive, forgets the key and deletes decrypted working copies.
   Future<void> lock() =>
       RustLib.instance.api.crateApiVaultOpenVaultLock(that: this);
 
-  /// Hängt den Tresor als Laufwerk `base_dir/name` ein (unter Linux sieht man es dann im
-  /// Dateimanager). Gibt den Ordner zurück. Ist es schon eingehängt, bleibt es dabei.
+  /// Mounts the vault as the drive `base_dir/name` (on Linux it then shows up in the file
+  /// manager). Returns the folder. If it is already mounted, it stays mounted.
   Future<String> mountDrive({required String baseDir, required String name}) =>
       RustLib.instance.api.crateApiVaultOpenVaultMountDrive(
         that: this,
@@ -2129,12 +2129,12 @@ class OpenVaultImpl extends RustOpaque implements OpenVault {
         name: name,
       );
 
-  /// Erzeugt einen zusätzlichen Wiederherstellungsschlüssel und gibt seine 24 Wörter zurück.
+  /// Creates an additional recovery key and returns its 24 words.
   Future<List<String>> newRecoveryKey() =>
       RustLib.instance.api.crateApiVaultOpenVaultNewRecoveryKey(that: this);
 
-  /// Entschlüsselt eine Datei zum Ansehen in einen privaten Arbeitsordner (unter Linux im
-  /// RAM-Dateisystem `$XDG_RUNTIME_DIR`). Wird beim Sperren gelöscht. Gibt den Pfad zurück.
+  /// Decrypts a file for viewing into a private working folder (on Linux in the RAM file
+  /// system `$XDG_RUNTIME_DIR`). Deleted when the vault is locked. Returns the path.
   Future<String> openTemp({required String path}) => RustLib.instance.api
       .crateApiVaultOpenVaultOpenTemp(that: this, path: path);
 
@@ -2148,7 +2148,7 @@ class OpenVaultImpl extends RustOpaque implements OpenVault {
       .api
       .crateApiVaultOpenVaultRename(that: this, from: from, to: to);
 
-  /// Die 24 Wörter eines gerade angelegten Tresors bzw. Schlüssels. Nur einmal abrufbar.
+  /// The 24 words of a newly created vault or key. Can only be fetched once.
   List<String> takeRecoveryWords() =>
       RustLib.instance.api.crateApiVaultOpenVaultTakeRecoveryWords(that: this);
 

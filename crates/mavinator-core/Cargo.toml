@@ -1,6 +1,6 @@
 [package]
 name = "mavinator-core"
-description = "Verschlüsseltes Tresor-Format: Kryptografie, Schlüssel-Slots, Index und Speicher-Abstraktion"
+description = "Encrypted vault format: cryptography, key slots, index and storage abstraction"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

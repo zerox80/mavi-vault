@@ -8,7 +8,7 @@ import '../ui.dart';
 import 'browser_screen.dart';
 import 'recovery_screen.dart';
 
-/// Neuen Tresor-Ordner anlegen.
+/// Creates a new vault folder.
 class CreateScreen extends StatefulWidget {
   const CreateScreen({super.key, required this.registry});
 
@@ -20,7 +20,7 @@ class CreateScreen extends StatefulWidget {
 
 class _CreateScreenState extends State<CreateScreen> {
   final _form = GlobalKey<FormState>();
-  final _name = TextEditingController(text: 'Tresor');
+  final _name = TextEditingController(text: 'Vault');
   final _pw1 = TextEditingController();
   final _pw2 = TextEditingController();
   final _pin1 = TextEditingController();
@@ -50,7 +50,7 @@ class _CreateScreenState extends State<CreateScreen> {
   }
 
   Future<void> _pickParent() async {
-    final dir = await pickFolder(context, 'Wo soll der Tresor liegen?');
+    final dir = await pickFolder(context, 'Where should the vault be created?');
     if (dir != null) setState(() => _parent = dir);
     setState(() => _pickedOnce = true);
   }
@@ -61,7 +61,7 @@ class _CreateScreenState extends State<CreateScreen> {
     final name = _name.text.trim();
     final vault = await runBusy(
       context,
-      _usePassword ? 'Tresor wird angelegt … (das Passwort wird absichtlich langsam verarbeitet)' : 'Tresor wird angelegt …',
+      _usePassword ? 'Creating vault… (the password is processed slowly on purpose)' : 'Creating vault…',
       () => OpenVault.create(
         parentDir: _parent!,
         name: name,
@@ -93,7 +93,7 @@ class _CreateScreenState extends State<CreateScreen> {
     final tpmUsable = _tpm?.usable ?? false;
     final target = _parent == null ? null : childLabel(_parent!, _name.text.trim());
     return Scaffold(
-      appBar: AppBar(title: const Text('Neuer Tresor')),
+      appBar: AppBar(title: const Text('New vault')),
       body: Form(
         key: _form,
         child: ListView(
@@ -101,44 +101,44 @@ class _CreateScreenState extends State<CreateScreen> {
           children: [
             Narrow(
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text('Speicherort', style: t.titleMedium),
+                Text('Location', style: t.titleMedium),
                 const SizedBox(height: 8),
                 Text(
-                  'Der Tresor wird als neuer Ordner angelegt, z. B. auf der externen SSD. '
-                  'Zum Sichern kannst du diesen Ordner später einfach kopieren.',
+                  'The vault is created as a new folder, e.g. on the external SSD. '
+                  'To back it up later, just copy this folder.',
                   style: t.bodyMedium,
                 ),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   onPressed: _pickParent,
                   icon: const Icon(Icons.folder_open),
-                  label: Text(_parent == null ? 'Ordner wählen …' : locationLabel(_parent!), overflow: TextOverflow.ellipsis),
+                  label: Text(_parent == null ? 'Choose folder…' : locationLabel(_parent!), overflow: TextOverflow.ellipsis),
                 ),
                 if (_pickedOnce && _parent == null)
                   Padding(
                     padding: const EdgeInsets.only(top: 6, left: 12),
-                    child: Text('Bitte einen Speicherort wählen.', style: t.bodySmall?.copyWith(color: scheme.error)),
+                    child: Text('Please choose a location.', style: t.bodySmall?.copyWith(color: scheme.error)),
                   ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _name,
-                  decoration: const InputDecoration(labelText: 'Name des Tresor-Ordners'),
+                  decoration: const InputDecoration(labelText: 'Vault folder name'),
                   validator: validateName,
                   onChanged: (_) => setState(() {}),
                 ),
                 if (target != null) ...[
                   const SizedBox(height: 8),
-                  Text('Wird angelegt: $target', style: t.bodySmall),
+                  Text('Will be created at: $target', style: t.bodySmall),
                 ],
                 const SizedBox(height: 28),
-                Text('Entsperren mit', style: t.titleMedium),
+                Text('Unlock with', style: t.titleMedium),
                 const SizedBox(height: 4),
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   value: _usePassword,
                   onChanged: _useTpm ? (v) => setState(() => _usePassword = v ?? true) : null,
-                  title: const Text('Passwort'),
-                  subtitle: const Text('Funktioniert auf jedem Gerät.'),
+                  title: const Text('Password'),
+                  subtitle: const Text('Works on any device.'),
                 ),
                 if (_usePassword) ...[
                   NewSecretFields(first: _pw1, second: _pw2, isPin: false),
@@ -153,12 +153,12 @@ class _CreateScreenState extends State<CreateScreen> {
                             if (!_useTpm) _usePassword = true;
                           })
                       : null,
-                  title: const Text('TPM dieses Geräts (optional)'),
+                  title: const Text("This device's TPM (optional)"),
                   subtitle: Text(
                     _tpm == null
-                        ? 'TPM wird gesucht …'
+                        ? 'Looking for TPM…'
                         : tpmUsable
-                            ? 'Im Alltag genügt dann eine kurze PIN. Funktioniert nur auf diesem Gerät.'
+                            ? 'A short PIN is then enough for everyday use. Works only on this device.'
                             : _tpm!.message,
                   ),
                 ),
@@ -167,8 +167,8 @@ class _CreateScreenState extends State<CreateScreen> {
                     contentPadding: EdgeInsets.zero,
                     value: _tpmPin,
                     onChanged: (v) => setState(() => _tpmPin = v),
-                    title: const Text('PIN verlangen (empfohlen)'),
-                    subtitle: const Text('Ohne PIN öffnet sich der Tresor auf diesem Gerät für jeden, der es benutzt.'),
+                    title: const Text('Require PIN (recommended)'),
+                    subtitle: const Text('Without a PIN, the vault opens on this device for anyone who uses it.'),
                   ),
                   if (_tpmPin) NewSecretFields(first: _pin1, second: _pin2, isPin: true),
                 ],
@@ -182,9 +182,9 @@ class _CreateScreenState extends State<CreateScreen> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: Text(
-                          'Zusätzlich bekommst du einen Wiederherstellungsschlüssel aus 24 Wörtern. '
-                          'Damit öffnest du den Tresor, falls du das Passwort vergisst oder nach einem '
-                          'Zurücksetzen bzw. auf einem neuen Gerät.',
+                          'You also get a recovery key of 24 words. '
+                          'It opens the vault if you forget the password, after a reset, '
+                          'or on a new device.',
                           style: TextStyle(color: scheme.onSecondaryContainer),
                         ),
                       ),
@@ -195,7 +195,7 @@ class _CreateScreenState extends State<CreateScreen> {
                 FilledButton.icon(
                   onPressed: _create,
                   icon: const Icon(Icons.lock),
-                  label: const Text('Tresor anlegen'),
+                  label: const Text('Create vault'),
                 ),
               ]),
             ),

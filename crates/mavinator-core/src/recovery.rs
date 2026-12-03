@@ -58,14 +58,14 @@ impl RecoveryKey {
             .map_err(|e| Error::InvalidRecoveryKey(e.to_string()))?;
         if m.word_count() != 24 {
             return Err(Error::InvalidRecoveryKey(format!(
-                "{} statt 24 Wörter",
+                "{} instead of 24 words",
                 m.word_count()
             )));
         }
         let (arr, len) = m.to_entropy_array();
         let arr = Zeroizing::new(arr);
         if len != KEY_LEN {
-            return Err(Error::InvalidRecoveryKey("falsche Länge".into()));
+            return Err(Error::InvalidRecoveryKey("wrong length".into()));
         }
         let mut entropy = Zeroizing::new([0u8; KEY_LEN]);
         entropy.copy_from_slice(&arr[..KEY_LEN]);

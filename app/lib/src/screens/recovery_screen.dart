@@ -2,8 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../ui.dart';
 
-/// Zeigt die 24 Wörter eines neuen Wiederherstellungsschlüssels. Zurück geht es erst, wenn
-/// bestätigt wurde, dass sie notiert sind – sie werden nirgends gespeichert.
+/// Shows the 24 words of a new recovery key. Going back is only possible after confirming
+/// they have been written down, because they are not stored anywhere.
 class RecoveryScreen extends StatefulWidget {
   const RecoveryScreen({super.key, required this.words, required this.vaultName});
 
@@ -24,19 +24,19 @@ class _RecoveryScreenState extends State<RecoveryScreen> {
     return PopScope(
       canPop: _noted,
       child: Scaffold(
-        appBar: AppBar(automaticallyImplyLeading: false, title: const Text('Wiederherstellungsschlüssel')),
+        appBar: AppBar(automaticallyImplyLeading: false, title: const Text('Recovery key')),
         body: ListView(
           padding: const EdgeInsets.all(24),
           children: [
             Narrow(
               maxWidth: 720,
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text('Schreib dir diese 24 Wörter auf', style: t.headlineSmall),
+                Text('Write down these 24 words', style: t.headlineSmall),
                 const SizedBox(height: 8),
                 Text(
-                  'Sie öffnen „${widget.vaultName}“ auch ohne Passwort und ohne dieses Gerät. '
-                  'Bewahre sie auf Papier an einem sicheren Ort auf, nicht als Foto oder Datei. '
-                  'Die App zeigt sie nur jetzt ein einziges Mal.',
+                  'They open "${widget.vaultName}" even without the password and without this device. '
+                  'Keep them on paper in a safe place, not as a photo or file. '
+                  'The app shows them only this one time.',
                   style: t.bodyLarge,
                 ),
                 const SizedBox(height: 20),
@@ -46,7 +46,7 @@ class _RecoveryScreenState extends State<RecoveryScreen> {
                     child: LayoutBuilder(builder: (context, c) {
                       final cols = c.maxWidth > 560 ? 4 : (c.maxWidth > 360 ? 3 : 2);
                       final rows = (widget.words.length / cols).ceil();
-                      // Spaltenweise nummeriert (1–6 in der ersten Spalte usw.) wie auf Papier.
+                      // Numbered column by column (1–6 in the first column, etc.), like on paper.
                       return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         for (var col = 0; col < cols; col++)
                           Expanded(
@@ -76,13 +76,13 @@ class _RecoveryScreenState extends State<RecoveryScreen> {
                 CheckboxListTile(
                   value: _noted,
                   onChanged: (v) => setState(() => _noted = v ?? false),
-                  title: const Text('Ich habe die 24 Wörter notiert und sicher aufbewahrt.'),
+                  title: const Text('I have written down the 24 words and stored them safely.'),
                   controlAffinity: ListTileControlAffinity.leading,
                 ),
                 const SizedBox(height: 12),
                 FilledButton(
                   onPressed: _noted ? () => Navigator.pop(context) : null,
-                  child: const Text('Weiter'),
+                  child: const Text('Continue'),
                 ),
               ]),
             ),

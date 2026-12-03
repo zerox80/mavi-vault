@@ -1,11 +1,11 @@
-//! Tresore auf USB-Laufwerken und SD-Karten unter Android.
+//! Vaults on USB drives and SD cards on Android.
 //!
-//! Android gibt Apps für solche Laufwerke keine Pfade, nur Dokument-URIs (Storage Access
-//! Framework). Ordner anlegen, auflisten, löschen und umbenennen erledigt deshalb die Java-Seite
-//! (`Saf.kt`), aufgerufen über JNI. Dateiinhalte liest und schreibt Rust selbst über die
-//! Dateideskriptoren, die sie liefert – das ist genauso schnell wie mit Pfaden.
+//! For such drives Android gives apps no paths, only document URIs (Storage Access Framework).
+//! Creating, listing, deleting and renaming folders is therefore done by the Java side
+//! (`Saf.kt`), called via JNI. Rust reads and writes file contents itself through the file
+//! descriptors it hands over – that is just as fast as with paths.
 //!
-//! Ein Ort ist die Dokument-URI des Tresor-Ordners (`content://…/tree/…/document/…`).
+//! A location is the document URI of the vault folder (`content://…/tree/…/document/…`).
 
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -20,7 +20,7 @@ use mavinator_core::{RandomRead, Storage, StorageFile};
 
 static JAVA: OnceLock<(JavaVM, GlobalRef)> = OnceLock::new();
 
-/// Von `Saf.init` aufgerufen, sobald die App startet: merkt sich die Java-VM und die Klasse.
+/// Called by `Saf.init` as soon as the app starts: remembers the Java VM and the class.
 #[no_mangle]
 pub extern "system" fn Java_de_mavinator_mavinator_Saf_nativeInit(env: JNIEnv, class: JClass) {
     if JAVA.get().is_some() {
@@ -31,14 +31,14 @@ pub extern "system" fn Java_de_mavinator_mavinator_Saf_nativeInit(env: JNIEnv, c
     }
 }
 
-/// Ruft `f` mit einer JNI-Umgebung und der Klasse `Saf` auf. Java-Ausnahmen werden zu
+/// Calls `f` with a JNI environment and the `Saf` class. Java exceptions become
 /// io::Error (FileNotFoundException → NotFound, SafExists → AlreadyExists).
 fn call<T>(f: impl FnOnce(&mut JNIEnv, &JClass) -> Result<T, JniError>) -> io::Result<T> {
-    let (vm, class) = JAVA.get().ok_or_else(|| io::Error::other("Android-Speicherzugriff ist nicht bereit"))?;
-    // Die Threads des Rust-Pools leben so lange wie die App; einmal anmelden genügt.
+    let (vm, class) = JAVA.get().ok_or_else(|| io::Error::other("Android storage access is not ready"))?;
+    // The Rust pool's threads live as long as the app; attaching once is enough.
     let mut env = vm.attach_current_thread_permanently().map_err(|e| io::Error::other(e.to_string()))?;
     let class: &JClass = class.as_obj().into();
-    // Eigener Rahmen, damit lokale Java-Referenzen nach jedem Aufruf freigegeben werden.
+    // A separate frame, so that local Java references are released after each call.
     let r = env.with_local_frame(16, |env| -> Result<io::Result<T>, JniError> {
         Ok(match f(env, class) {
             Ok(v) => Ok(v),
@@ -54,14 +54,14 @@ fn call<T>(f: impl FnOnce(&mut JNIEnv, &JClass) -> Result<T, JniError>) -> io::R
 
 fn take_exception(env: &mut JNIEnv) -> io::Error {
     let Ok(ex) = env.exception_occurred() else {
-        return io::Error::other("Fehler beim Android-Speicherzugriff");
+        return io::Error::other("Android storage access failed");
     };
     let _ = env.exception_clear();
     let text = env
         .call_method(&ex, "toString", "()Ljava/lang/String;", &[])
         .and_then(|v| v.l())
         .and_then(|o| env.get_string(&JString::from(o)).map(String::from))
-        .unwrap_or_else(|_| "Fehler beim Android-Speicherzugriff".into());
+        .unwrap_or_else(|_| "Android storage access failed".into());
     let kind = if text.starts_with("java.io.FileNotFoundException") {
         io::ErrorKind::NotFound
     } else if text.starts_with("de.mavinator.mavinator.SafExists") {
@@ -80,7 +80,7 @@ fn jstr<'a>(env: &mut JNIEnv<'a>, s: &str) -> Result<JObject<'a>, JniError> {
 
 const S: &str = "Ljava/lang/String;";
 
-/// Ruft eine statische Methode `name(base, rel[, extra])` auf.
+/// Calls a static method `name(base, rel[, extra])`.
 fn call_static<'a>(
     env: &mut JNIEnv<'a>,
     class: &JClass,
@@ -104,13 +104,13 @@ fn open_fd(base: &str, rel: &str, mode: &str) -> io::Result<File> {
         let m = jstr(env, mode)?;
         call_static(env, class, "open", &format!("({S}{S}{S})I"), base, rel, Some(&m))?.i()
     })?;
-    // SAFETY: Die Java-Seite hat den Deskriptor mit detachFd() abgegeben; er gehört jetzt uns.
+    // SAFETY: The Java side handed over the descriptor with detachFd(); it now belongs to us.
     Ok(unsafe { File::from_raw_fd(fd) })
 }
 
 fn create_fd(base: &str, rel: &str) -> io::Result<File> {
     let fd = call(|env, class| call_static(env, class, "create", &format!("({S}{S})I"), base, rel, None)?.i())?;
-    // SAFETY: wie in open_fd.
+    // SAFETY: as in open_fd.
     Ok(unsafe { File::from_raw_fd(fd) })
 }
 
@@ -118,22 +118,22 @@ fn remove(base: &str, rel: &str) -> io::Result<()> {
     call(|env, class| call_static(env, class, "remove", &format!("({S}{S})V"), base, rel, None)?.v())
 }
 
-/// Legt einen Ordner an (samt Zwischenordnern), falls es ihn noch nicht gibt.
+/// Creates a folder (including intermediate folders) if it does not exist yet.
 pub fn mkdir(base: &str, rel: &str) -> io::Result<()> {
     call(|env, class| call_static(env, class, "mkdir", &format!("({S}{S})V"), base, rel, None)?.v())
 }
 
-/// Gibt es diese Datei bzw. diesen Ordner?
+/// Does this file or folder exist?
 pub fn exists(base: &str, rel: &str) -> io::Result<bool> {
     call(|env, class| call_static(env, class, "exists", &format!("({S}{S})Z"), base, rel, None)?.z())
 }
 
-/// Löscht eine Datei oder einen Ordner samt Inhalt.
+/// Deletes a file or a folder including its contents.
 pub fn remove_all(base: &str, rel: &str) -> io::Result<()> {
     remove(base, rel)
 }
 
-/// Ort eines Unterordners.
+/// Location of a subfolder.
 pub fn child(base: &str, rel: &str) -> io::Result<String> {
     call(|env, class| {
         let b = jstr(env, base)?;
@@ -170,7 +170,7 @@ fn replace(base: &str, rel: &str, data: &[u8]) -> io::Result<()> {
     })
 }
 
-/// Tresor-Ordner, erreichbar über eine Dokument-URI.
+/// Vault folder, reachable through a document URI.
 pub struct SafStorage {
     base: String,
 }
@@ -180,12 +180,12 @@ impl SafStorage {
         Self { base: base.into() }
     }
 
-    /// Prüft und normalisiert einen relativen Pfad (wie `FsStorage`).
+    /// Checks and normalizes a relative path (like `FsStorage`).
     fn rel(path: &str) -> io::Result<String> {
         let mut parts = Vec::new();
         for c in path.split('/').filter(|c| !c.is_empty()) {
             if c == "." || c == ".." || c.contains('\\') {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "ungültiger Speicherpfad"));
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid storage path"));
             }
             parts.push(c);
         }

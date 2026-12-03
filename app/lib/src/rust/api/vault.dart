@@ -7,20 +7,20 @@ import '../frb_generated.dart';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `check_name`, `guard`, `hostname`, `new`, `open_tpm`, `process_alive`, `remove_stale_temp_dirs`, `seal_to_bridge`, `slot_infos`, `storage`, `temp_base`, `vault_info`, `with`, `wrap`
+// These functions are ignored because they are not marked as `pub`: `check_name`, `guard`, `hostname`, `init_vault`, `is_document`, `location_name`, `new`, `open_tpm`, `percent_decode`, `process_alive`, `remove_stale_temp_dirs`, `seal_to_bridge`, `slot_infos`, `storage`, `temp_base`, `vault_info`, `with`, `wrap`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 
 Future<TpmStatus> tpmStatus() => RustLib.instance.api.crateApiVaultTpmStatus();
 
-/// Kann ein Tresor auf diesem Gerät als Laufwerk eingehängt werden?
+/// Can a vault be mounted as a drive on this device?
 Future<bool> driveSupported() =>
     RustLib.instance.api.crateApiVaultDriveSupported();
 
-/// Liegt in diesem Ordner ein Tresor?
+/// Is there a vault in this folder?
 Future<bool> isVault({required String path}) =>
     RustLib.instance.api.crateApiVaultIsVault(path: path);
 
-/// Liest den unverschlüsselten Kopf: welche Entsperr-Möglichkeiten gibt es auf diesem Gerät?
+/// Reads the unencrypted header: which ways to unlock are available on this device?
 Future<VaultInfo> inspectVault({required String path}) =>
     RustLib.instance.api.crateApiVaultInspectVault(path: path);
 
@@ -30,11 +30,11 @@ abstract class OpenVault implements RustOpaqueInterface {
 
   Future<void> addTpm({String? pin});
 
-  /// Löscht verwaiste Datenblöcke. Gibt die Anzahl zurück.
+  /// Deletes orphaned data blocks. Returns how many.
   Future<PlatformInt64> cleanUp();
 
-  /// Legt `parent_dir/name` als neuen Tresor an. Ohne `password` nur mit TPM bzw.
-  /// Wiederherstellungsschlüssel. Die 24 Wörter danach mit [`take_recovery_words`] abholen.
+  /// Creates `parent_dir/name` as a new vault. Without `password`, only with TPM or the
+  /// recovery key. Fetch the 24 words afterwards with [`take_recovery_words`].
   static Future<OpenVault> create({
     required String parentDir,
     required String name,
@@ -51,20 +51,20 @@ abstract class OpenVault implements RustOpaqueInterface {
 
   Future<void> createFolder({required String path});
 
-  /// Löscht Datei oder Ordner (mit Inhalt).
+  /// Deletes a file or folder (with its contents).
   Future<PlatformInt64> delete({required String path});
 
-  /// `None`, wenn nie eingehängt.
+  /// `None` if never mounted.
   Future<DriveStatus?> driveStatus();
 
-  /// Entschlüsselt eine Datei oder einen Ordner nach `target_dir/<name>`.
+  /// Decrypts a file or folder to `target_dir/<name>`.
   Future<TransferResult> exportTo({
     required String path,
     required String targetDir,
     required bool overwrite,
   });
 
-  /// Kopiert Dateien/Ordner vom Rechner verschlüsselt in den Tresor-Ordner `dest_dir`.
+  /// Copies files/folders from the computer, encrypted, into the folder `dest_dir` in the vault.
   Future<TransferResult> importPaths({
     required List<String> sources,
     required String destDir,
@@ -76,18 +76,18 @@ abstract class OpenVault implements RustOpaqueInterface {
 
   Future<List<FileEntry>> list({required String dir});
 
-  /// Hängt das Laufwerk aus, vergisst den Schlüssel und löscht entschlüsselte Arbeitskopien.
+  /// Unmounts the drive, forgets the key and deletes decrypted working copies.
   Future<void> lock();
 
-  /// Hängt den Tresor als Laufwerk `base_dir/name` ein (unter Linux sieht man es dann im
-  /// Dateimanager). Gibt den Ordner zurück. Ist es schon eingehängt, bleibt es dabei.
+  /// Mounts the vault as the drive `base_dir/name` (on Linux it then shows up in the file
+  /// manager). Returns the folder. If it is already mounted, it stays mounted.
   Future<String> mountDrive({required String baseDir, required String name});
 
-  /// Erzeugt einen zusätzlichen Wiederherstellungsschlüssel und gibt seine 24 Wörter zurück.
+  /// Creates an additional recovery key and returns its 24 words.
   Future<List<String>> newRecoveryKey();
 
-  /// Entschlüsselt eine Datei zum Ansehen in einen privaten Arbeitsordner (unter Linux im
-  /// RAM-Dateisystem `$XDG_RUNTIME_DIR`). Wird beim Sperren gelöscht. Gibt den Pfad zurück.
+  /// Decrypts a file for viewing into a private working folder (on Linux in the RAM file
+  /// system `$XDG_RUNTIME_DIR`). Deleted when the vault is locked. Returns the path.
   Future<String> openTemp({required String path});
 
   String path();
@@ -96,7 +96,7 @@ abstract class OpenVault implements RustOpaqueInterface {
 
   Future<void> rename({required String from, required String to});
 
-  /// Die 24 Wörter eines gerade angelegten Tresors bzw. Schlüssels. Nur einmal abrufbar.
+  /// The 24 words of a newly created vault or key. Can only be fetched once.
   List<String> takeRecoveryWords();
 
   static Future<OpenVault> unlockPassword({
@@ -144,17 +144,17 @@ class BridgeError implements FrbException {
           message == other.message;
 }
 
-/// Zustand des Laufwerks eines geöffneten Tresors.
+/// State of the drive of an open vault.
 class DriveStatus {
   final bool mounted;
 
-  /// Ordner, unter dem die Dateien zu sehen sind.
+  /// Folder in which the files can be seen.
   final String path;
 
-  /// Zählt Änderungen über das Laufwerk (Anzeige neu laden, wenn er sich ändert).
+  /// Counts changes made through the drive (reload the view when it changes).
   final PlatformInt64 changes;
 
-  /// Sekunden seit dem letzten Zugriff über das Laufwerk.
+  /// Seconds since the last access through the drive.
   final PlatformInt64 idleSeconds;
   final PlatformInt64 openFiles;
 
@@ -187,11 +187,11 @@ class DriveStatus {
 }
 
 enum ErrorKind {
-  /// Passwort oder Wiederherstellungsschlüssel passt nicht.
+  /// Password or recovery key does not match.
   wrongKey,
   wrongPin,
 
-  /// Zu viele falsche PINs, das TPM blockiert vorübergehend.
+  /// Too many wrong PINs; the TPM is temporarily blocking attempts.
   lockedOut,
   tpmUnavailable,
   invalidRecoveryKey,
@@ -201,10 +201,10 @@ enum ErrorKind {
   exists,
   notEmpty,
 
-  /// Der Tresor wurde gesperrt.
+  /// The vault has been locked.
   locked,
 
-  /// Aktion nicht erlaubt (z. B. letzten Notfall-Zugang entfernen).
+  /// Action not allowed (e.g. removing the last emergency access).
   policy,
   corrupt,
   invalidName,
@@ -252,11 +252,11 @@ class SlotInfo {
   final SlotType slotType;
   final String label;
 
-  /// Unix-Sekunden.
+  /// Unix seconds.
   final PlatformInt64 created;
   final bool needsPin;
 
-  /// Hardware-Slot dieses Geräts (nur bei TPM feststellbar).
+  /// Hardware slot of this device (only detectable for TPM).
   final bool thisDevice;
 
   const SlotInfo({
@@ -317,7 +317,7 @@ class TpmStatus {
 }
 
 enum TpmUnlock {
-  /// Kein TPM-Slot für dieses Gerät (oder TPM nicht nutzbar).
+  /// No TPM slot for this device (or TPM not usable).
   unavailable,
   withoutPin,
   withPin,

@@ -22,13 +22,13 @@ pub type Key = Zeroizing<[u8; KEY_LEN]>;
 
 pub fn random<const N: usize>() -> Result<[u8; N]> {
     let mut buf = [0u8; N];
-    getrandom::fill(&mut buf).map_err(|_| Error::Crypto("Zufallsquelle nicht verfügbar"))?;
+    getrandom::fill(&mut buf).map_err(|_| Error::Crypto("random source not available"))?;
     Ok(buf)
 }
 
 pub fn random_key() -> Result<Key> {
     let mut key = Zeroizing::new([0u8; KEY_LEN]);
-    getrandom::fill(key.as_mut()).map_err(|_| Error::Crypto("Zufallsquelle nicht verfügbar"))?;
+    getrandom::fill(key.as_mut()).map_err(|_| Error::Crypto("random source not available"))?;
     Ok(key)
 }
 
@@ -42,7 +42,7 @@ pub fn seal(key: &[u8; KEY_LEN], aad: &[u8], plaintext: &[u8]) -> Result<Vec<u8>
     let nonce = XNonce::from(nonce_bytes);
     let ct = cipher(key)
         .encrypt(&nonce, Payload { msg: plaintext, aad })
-        .map_err(|_| Error::Crypto("Verschlüsselung fehlgeschlagen"))?;
+        .map_err(|_| Error::Crypto("encryption failed"))?;
     let mut out = Vec::with_capacity(NONCE_LEN + ct.len());
     out.extend_from_slice(&nonce_bytes);
     out.extend_from_slice(&ct);
@@ -103,7 +103,7 @@ impl Argon2Params {
 
     fn check(&self) -> Result<()> {
         if self.m_kib > Self::MAX_M_KIB || self.t > Self::MAX_T || self.p > Self::MAX_P {
-            return Err(Error::corrupt("Argon2-Parameter außerhalb des erlaubten Bereichs"));
+            return Err(Error::corrupt("Argon2 parameters out of the allowed range"));
         }
         Ok(())
     }
@@ -112,11 +112,11 @@ impl Argon2Params {
 pub fn argon2id(password: &[u8], salt: &[u8], params: &Argon2Params) -> Result<Key> {
     params.check()?;
     let p = argon2::Params::new(params.m_kib, params.t, params.p, Some(KEY_LEN))
-        .map_err(|_| Error::corrupt("ungültige Argon2-Parameter"))?;
+        .map_err(|_| Error::corrupt("invalid Argon2 parameters"))?;
     let a = argon2::Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, p);
     let mut out = Zeroizing::new([0u8; KEY_LEN]);
     a.hash_password_into(password, salt, out.as_mut())
-        .map_err(|_| Error::Crypto("Argon2 fehlgeschlagen"))?;
+        .map_err(|_| Error::Crypto("Argon2 failed"))?;
     Ok(out)
 }
 

@@ -1,6 +1,6 @@
 [package]
 name = "mavinator-mount"
-description = "Einen entsperrten Tresor als Laufwerk einhängen (Linux: FUSE)"
+description = "Mount an unlocked vault as a drive (Linux: FUSE)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

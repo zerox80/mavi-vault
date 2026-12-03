@@ -9,10 +9,10 @@ import '../rust/api/vault.dart';
 import '../ui.dart';
 import 'keys_screen.dart';
 
-/// Nach so langer Untätigkeit wird der Tresor automatisch gesperrt.
+/// After this much inactivity, the vault is locked automatically.
 const autoLockAfter = Duration(minutes: 10);
 
-/// Eine zum Ansehen entschlüsselte Arbeitskopie.
+/// A working copy decrypted for viewing.
 class _TempCopy {
   _TempCopy(this.vaultPath, this.file, this.modified);
 
@@ -21,7 +21,7 @@ class _TempCopy {
   DateTime modified;
 }
 
-/// Inhalt eines entsperrten Tresors. Besitzt den [OpenVault]: Verlassen der Seite sperrt.
+/// Contents of an unlocked vault. Owns the [OpenVault]: leaving the screen locks it.
 class BrowserScreen extends StatefulWidget {
   const BrowserScreen({super.key, required this.registry, required this.vault, required this.name});
 
@@ -45,7 +45,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   final _crumbs = ScrollController();
   bool _locking = false;
 
-  // Laufwerk
+  // Drive
   String? _drivePath;
   bool _driveMounted = false;
   String? _driveError;
@@ -76,7 +76,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     super.dispose();
   }
 
-  // ---- Sperren -------------------------------------------------------------------------------
+  // ---- Locking -------------------------------------------------------------------------------
 
   void _resetIdle() {
     _idle?.cancel();
@@ -85,8 +85,8 @@ class _BrowserScreenState extends State<BrowserScreen> {
 
   void _idleCheck() {
     if (!mounted) return;
-    // Wer gerade im Dateimanager mit dem Laufwerk arbeitet oder dort Dateien offen hat, ist
-    // nicht untätig.
+    // Someone working with the drive in the file manager, or with files open there, is not
+    // idle.
     final driveBusy = _driveMounted && (_driveIdle < autoLockAfter.inSeconds || _driveOpenFiles > 0);
     if (_running > 0 || driveBusy) {
       _idle = Timer(const Duration(minutes: 1), _idleCheck);
@@ -105,11 +105,11 @@ class _BrowserScreenState extends State<BrowserScreen> {
     await vault.lock();
     nav.popUntil((r) => r.isFirst);
     messenger.showSnackBar(SnackBar(
-      content: Text(auto ? '„${widget.name}“ wurde nach Untätigkeit gesperrt.' : '„${widget.name}“ ist gesperrt.'),
+      content: Text(auto ? '"${widget.name}" was locked after inactivity.' : '"${widget.name}" is locked.'),
     ));
   }
 
-  // ---- Laufwerk ------------------------------------------------------------------------------
+  // ---- Drive ---------------------------------------------------------------------------------
 
   Future<void> _mountDrive() async {
     if (!await driveSupported()) return;
@@ -162,15 +162,15 @@ class _BrowserScreenState extends State<BrowserScreen> {
       return MaterialBanner(
         leading: const Icon(Icons.usb_off),
         content: Text(_driveError!),
-        actions: [TextButton(onPressed: _mountDrive, child: const Text('Erneut versuchen'))],
+        actions: [TextButton(onPressed: _mountDrive, child: const Text('Try again'))],
       );
     }
     if (_drivePath == null) return const SizedBox.shrink();
     if (!_driveMounted) {
       return MaterialBanner(
         leading: const Icon(Icons.eject),
-        content: const Text('Das Laufwerk wurde ausgehängt. Der Tresor ist aber noch entsperrt.'),
-        actions: [FilledButton(onPressed: _mountDrive, child: const Text('Wieder einhängen'))],
+        content: const Text('The drive was unmounted. The vault is still unlocked, though.'),
+        actions: [FilledButton(onPressed: _mountDrive, child: const Text('Mount again'))],
       );
     }
     return Container(
@@ -181,19 +181,19 @@ class _BrowserScreenState extends State<BrowserScreen> {
         const SizedBox(width: 14),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Als Laufwerk geöffnet: ${_pretty(_drivePath!)}',
+            Text('Mounted as a drive: ${_pretty(_drivePath!)}',
                 style: t.titleSmall?.copyWith(color: scheme.onPrimaryContainer), overflow: TextOverflow.ellipsis),
-            Text('Was du dort hineinlegst, wird automatisch verschlüsselt. Beim Sperren verschwindet das Laufwerk.',
+            Text('Anything you put there is encrypted automatically. The drive disappears when you lock the vault.',
                 style: t.bodySmall?.copyWith(color: scheme.onPrimaryContainer)),
           ]),
         ),
         const SizedBox(width: 12),
-        FilledButton.icon(onPressed: _openDrive, icon: const Icon(Icons.folder_open), label: const Text('Im Dateimanager öffnen')),
+        FilledButton.icon(onPressed: _openDrive, icon: const Icon(Icons.folder_open), label: const Text('Open in file manager')),
       ]),
     );
   }
 
-  /// Führt eine Tresor-Aktion mit Fortschrittsdialog aus und lädt danach neu.
+  /// Runs a vault action with a progress dialog and reloads afterwards.
   Future<T?> _do<T>(String label, Future<T> Function() task) async {
     _running++;
     try {
@@ -205,7 +205,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     }
   }
 
-  // ---- Laden & Navigation --------------------------------------------------------------------
+  // ---- Loading & navigation ------------------------------------------------------------------
 
   Future<void> _load() async {
     try {
@@ -223,7 +223,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     } catch (e) {
       if (!mounted) return;
       if (e is BridgeError && e.kind == ErrorKind.notFound && _dir.isNotEmpty) {
-        // Ordner gibt es nicht mehr (umbenannt/gelöscht): eine Ebene hoch.
+        // The folder no longer exists (renamed/deleted): go up one level.
         return _go(_parentOf(_dir));
       }
       setState(() => _error = e);
@@ -235,7 +235,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
       _dir = dir;
       _entries = null;
     });
-    // Bei tiefen Pfaden das Ende der Pfadleiste zeigen.
+    // For deep paths, show the end of the path bar.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_crumbs.hasClients) _crumbs.jumpTo(_crumbs.position.maxScrollExtent);
     });
@@ -249,10 +249,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
 
   static String _join(String dir, String name) => dir.isEmpty ? name : '$dir/$name';
 
-  // ---- Aktionen ------------------------------------------------------------------------------
+  // ---- Actions -------------------------------------------------------------------------------
 
   Future<void> _open(FileEntry e) async {
-    final file = await _do('„${e.name}“ wird entschlüsselt …', () => vault.openTemp(path: e.path));
+    final file = await _do('Decrypting "${e.name}"…', () => vault.openTemp(path: e.path));
     if (file == null || !mounted) return;
     _copies.add(_TempCopy(e.path, file, File(file).lastModifiedSync()));
     _watch ??= Timer.periodic(const Duration(seconds: 2), (_) => _checkCopies());
@@ -263,7 +263,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     }
   }
 
-  /// Wurde eine geöffnete Arbeitskopie bearbeitet und gespeichert?
+  /// Has an opened working copy been edited and saved?
   void _checkCopies() {
     var changed = false;
     for (final c in _copies) {
@@ -276,13 +276,13 @@ class _BrowserScreenState extends State<BrowserScreen> {
 
   Future<void> _saveCopy(_TempCopy c) async {
     final r = await _do(
-      'Änderungen werden verschlüsselt …',
+      'Encrypting changes…',
       () => vault.importPaths(sources: [c.file], destDir: _parentOf(c.vaultPath)),
     );
     if (r == null) return;
     c.modified = File(c.file).lastModifiedSync();
     setState(() => _changed.remove(c));
-    if (mounted) showMessage(context, 'Änderungen an „${c.vaultPath.split('/').last}“ gespeichert.');
+    if (mounted) showMessage(context, 'Saved changes to "${c.vaultPath.split('/').last}".');
   }
 
   Future<void> _addFiles() async {
@@ -292,30 +292,30 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   Future<void> _addFolder() async {
-    final dir = await pickFolder(context, 'Ordner zum Hinzufügen wählen', allowDocument: false);
+    final dir = await pickFolder(context, 'Choose folder to add', allowDocument: false);
     if (dir == null) return;
     await _import([dir]);
   }
 
   Future<void> _import(List<String> sources) async {
     if (!mounted) return;
-    final r = await _do('Wird verschlüsselt …', () => vault.importPaths(sources: sources, destDir: _dir));
+    final r = await _do('Encrypting…', () => vault.importPaths(sources: sources, destDir: _dir));
     if (r == null || !mounted) return;
-    await _report(r, '${filesText(r.files)} (${formatSize(r.bytes)}) verschlüsselt hinzugefügt. '
-        'Die Originale sind unverändert – lösche sie selbst, falls sie nur noch im Tresor liegen sollen.');
+    await _report(r, 'Encrypted and added ${filesText(r.files)} (${formatSize(r.bytes)}). '
+        'The originals are unchanged. Delete them yourself if they should only be in the vault.');
   }
 
   Future<void> _export(FileEntry? e) async {
-    final target = await pickFolder(context, 'Wohin entschlüsseln?', allowDocument: false);
+    final target = await pickFolder(context, 'Choose where to decrypt', allowDocument: false);
     if (target == null || !mounted) return;
     final path = e?.path ?? '';
-    final label = e == null ? 'Tresor' : '„${e.name}“';
+    final label = e == null ? 'vault' : '"${e.name}"';
     TransferResult? r;
     try {
       _running++;
       r = await runBusy(
         context,
-        '$label wird entschlüsselt …',
+        'Decrypting $label…',
         () => vault.exportTo(path: path, targetDir: target, overwrite: false),
         rethrowIf: (err) => err is BridgeError && err.kind == ErrorKind.exists,
       );
@@ -323,19 +323,19 @@ class _BrowserScreenState extends State<BrowserScreen> {
       if (!mounted) return;
       final ok = await confirm(
         context,
-        title: 'Überschreiben?',
-        message: 'Im Zielordner gibt es schon „${e?.name ?? widget.name}“. Ersetzen?',
-        action: 'Überschreiben',
+        title: 'Overwrite?',
+        message: 'The target folder already contains "${e?.name ?? widget.name}". Replace it?',
+        action: 'Overwrite',
         destructive: true,
       );
       if (!ok || !mounted) return;
-      r = await runBusy(context, '$label wird entschlüsselt …', () => vault.exportTo(path: path, targetDir: target, overwrite: true));
+      r = await runBusy(context, 'Decrypting $label…', () => vault.exportTo(path: path, targetDir: target, overwrite: true));
     } finally {
       _running--;
       _resetIdle();
     }
     if (r == null || !mounted) return;
-    await _report(r, '${filesText(r.files)} (${formatSize(r.bytes)}) entschlüsselt nach $target');
+    await _report(r, 'Decrypted ${filesText(r.files)} (${formatSize(r.bytes)}) to $target');
   }
 
   Future<void> _report(TransferResult r, String ok) async {
@@ -343,10 +343,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
     await showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Nicht alles hat geklappt'),
+        title: const Text('Not everything worked'),
         content: SizedBox(
           width: 520,
-          child: SingleChildScrollView(child: SelectableText('$ok\n\nProbleme:\n${r.errors.join('\n')}')),
+          child: SingleChildScrollView(child: SelectableText('$ok\n\nProblems:\n${r.errors.join('\n')}')),
         ),
         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
       ),
@@ -354,49 +354,49 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   Future<void> _newFolder() async {
-    final name = await promptName(context, title: 'Neuer Ordner', action: 'Anlegen');
+    final name = await promptName(context, title: 'New folder', action: 'Create');
     if (name == null) return;
-    await _do('Ordner wird angelegt …', () => vault.createFolder(path: _join(_dir, name)));
+    await _do('Creating folder…', () => vault.createFolder(path: _join(_dir, name)));
   }
 
   Future<void> _rename(FileEntry e) async {
-    final name = await promptName(context, title: 'Umbenennen', action: 'Umbenennen', initial: e.name);
+    final name = await promptName(context, title: 'Rename', action: 'Rename', initial: e.name);
     if (name == null || name == e.name) return;
-    await _do('Wird umbenannt …', () => vault.rename(from: e.path, to: _join(_parentOf(e.path), name)));
+    await _do('Renaming…', () => vault.rename(from: e.path, to: _join(_parentOf(e.path), name)));
   }
 
   Future<void> _delete(FileEntry e) async {
     final ok = await confirm(
       context,
-      title: '„${e.name}“ löschen?',
+      title: 'Delete "${e.name}"?',
       message: e.isDir
-          ? 'Der Ordner wird mit allem Inhalt aus dem Tresor gelöscht. Das lässt sich nicht rückgängig machen.'
-          : 'Die Datei wird aus dem Tresor gelöscht. Das lässt sich nicht rückgängig machen.',
-      action: 'Löschen',
+          ? 'The folder and everything in it will be deleted from the vault. This cannot be undone.'
+          : 'The file will be deleted from the vault. This cannot be undone.',
+      action: 'Delete',
       destructive: true,
     );
     if (!ok) return;
-    await _do('Wird gelöscht …', () => vault.delete(path: e.path));
+    await _do('Deleting…', () => vault.delete(path: e.path));
   }
 
   Future<void> _verify() async {
-    final r = await _do('Alle Dateien werden geprüft …', () => vault.verify());
+    final r = await _do('Checking all files…', () => vault.verify());
     if (r == null || !mounted) return;
     final lines = [
-      '${filesText(r.filesOk)} in Ordnung.',
-      if (r.damaged.isNotEmpty) '\nBeschädigt:\n${r.damaged.join('\n')}',
-      if (r.orphans > 0) '\n${r.orphans} nicht mehr benötigte Datenblöcke belegen noch Platz.',
+      '${filesText(r.filesOk)} OK.',
+      if (r.damaged.isNotEmpty) '\nDamaged:\n${r.damaged.join('\n')}',
+      if (r.orphans > 0) '\n${r.orphans} data blocks that are no longer needed still take up space.',
       if (r.skippedIndexGenerations > 0)
-        '\n${r.skippedIndexGenerations} ältere Inhaltsverzeichnisse waren nicht lesbar (das neueste ist in Ordnung).',
+        '\n${r.skippedIndexGenerations} older indexes could not be read (the newest one is OK).',
     ];
     final cleanUp = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: Icon(r.damaged.isEmpty ? Icons.verified : Icons.report_problem),
-        title: Text(r.damaged.isEmpty ? 'Alles in Ordnung' : 'Probleme gefunden'),
+        title: Text(r.damaged.isEmpty ? 'Everything is OK' : 'Problems found'),
         content: SizedBox(width: 520, child: SingleChildScrollView(child: SelectableText(lines.join('\n')))),
         actions: [
-          if (r.orphans > 0) TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Platz freigeben')),
+          if (r.orphans > 0) TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Free up space')),
           FilledButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('OK')),
         ],
       ),
@@ -405,8 +405,8 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   Future<void> _cleanUp() async {
-    final n = await _do('Wird aufgeräumt …', () => vault.cleanUp());
-    if (n != null && mounted) showMessage(context, n == 0 ? 'Nichts zu tun.' : '$n Datenblöcke gelöscht.');
+    final n = await _do('Cleaning up…', () => vault.cleanUp());
+    if (n != null && mounted) showMessage(context, n == 0 ? 'Nothing to do.' : 'Deleted $n data blocks.');
   }
 
   Future<void> _keys() async {
@@ -414,7 +414,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     _resetIdle();
   }
 
-  // ---- Oberfläche ----------------------------------------------------------------------------
+  // ---- UI ------------------------------------------------------------------------------------
 
   @override
   Widget build(BuildContext context) {
@@ -432,12 +432,12 @@ class _BrowserScreenState extends State<BrowserScreen> {
             title: Text(widget.name),
             actions: [
               if (MediaQuery.sizeOf(context).width >= 600)
-                TextButton.icon(onPressed: _lock, icon: const Icon(Icons.lock), label: const Text('Sperren'))
+                TextButton.icon(onPressed: _lock, icon: const Icon(Icons.lock), label: const Text('Lock'))
               else
-                IconButton(tooltip: 'Sperren', icon: const Icon(Icons.lock), onPressed: _lock),
-              IconButton(tooltip: 'Neuer Ordner', icon: const Icon(Icons.create_new_folder_outlined), onPressed: _newFolder),
+                IconButton(tooltip: 'Lock', icon: const Icon(Icons.lock), onPressed: _lock),
+              IconButton(tooltip: 'New folder', icon: const Icon(Icons.create_new_folder_outlined), onPressed: _newFolder),
               PopupMenuButton<String>(
-                tooltip: 'Mehr',
+                tooltip: 'More',
                 onSelected: (v) => switch (v) {
                   'keys' => _keys(),
                   'export' => _export(null),
@@ -446,10 +446,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
                   _ => null,
                 },
                 itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'keys', child: ListTile(leading: Icon(Icons.key), title: Text('Schlüssel verwalten'))),
-                  PopupMenuItem(value: 'export', child: ListTile(leading: Icon(Icons.download), title: Text('Alles entschlüsseln nach …'))),
-                  PopupMenuItem(value: 'verify', child: ListTile(leading: Icon(Icons.fact_check_outlined), title: Text('Tresor prüfen'))),
-                  PopupMenuItem(value: 'cleanup', child: ListTile(leading: Icon(Icons.cleaning_services_outlined), title: Text('Platz freigeben'))),
+                  PopupMenuItem(value: 'keys', child: ListTile(leading: Icon(Icons.key), title: Text('Manage keys'))),
+                  PopupMenuItem(value: 'export', child: ListTile(leading: Icon(Icons.download), title: Text('Decrypt everything to…'))),
+                  PopupMenuItem(value: 'verify', child: ListTile(leading: Icon(Icons.fact_check_outlined), title: Text('Verify vault'))),
+                  PopupMenuItem(value: 'cleanup', child: ListTile(leading: Icon(Icons.cleaning_services_outlined), title: Text('Free up space'))),
                 ],
               ),
             ],
@@ -498,10 +498,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
   Widget _changedBanner(_TempCopy c) {
     return MaterialBanner(
       leading: const Icon(Icons.edit_document),
-      content: Text('„${c.vaultPath.split('/').last}“ wurde bearbeitet. Die Änderung ist noch nicht im Tresor.'),
+      content: Text('"${c.vaultPath.split('/').last}" was edited. The change is not in the vault yet.'),
       actions: [
-        TextButton(onPressed: () => setState(() => _changed.remove(c)), child: const Text('Ignorieren')),
-        FilledButton(onPressed: () => _saveCopy(c), child: const Text('In Tresor speichern')),
+        TextButton(onPressed: () => setState(() => _changed.remove(c)), child: const Text('Ignore')),
+        FilledButton(onPressed: () => _saveCopy(c), child: const Text('Save to vault')),
       ],
     );
   }
@@ -525,9 +525,9 @@ class _BrowserScreenState extends State<BrowserScreen> {
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.folder_open, size: 64, color: Theme.of(context).colorScheme.outline),
             const SizedBox(height: 12),
-            Text(_dir.isEmpty ? 'Der Tresor ist leer' : 'Dieser Ordner ist leer', style: t.titleMedium),
+            Text(_dir.isEmpty ? 'The vault is empty' : 'This folder is empty', style: t.titleMedium),
             const SizedBox(height: 8),
-            const Text('Füge über „Hinzufügen“ Dateien oder Ordner hinzu. Sie werden dabei verschlüsselt.',
+            const Text('Use "Add" to add files or folders. They are encrypted along the way.',
                 textAlign: TextAlign.center),
           ]),
         ),
@@ -543,11 +543,11 @@ class _BrowserScreenState extends State<BrowserScreen> {
               color: e.isDir ? Theme.of(context).colorScheme.primary : null),
           title: Text(e.name),
           subtitle: Text(e.isDir
-              ? 'Ordner'
+              ? 'Folder'
               : [formatSize(e.size), if (e.mtime > 0) formatDateTime(fromUnix(e.mtime))].join(' · ')),
           onTap: () => e.isDir ? _go(e.path) : _open(e),
           trailing: PopupMenuButton<String>(
-            tooltip: 'Aktionen',
+            tooltip: 'Actions',
             onSelected: (v) => switch (v) {
               'open' => e.isDir ? _go(e.path) : _open(e),
               'export' => _export(e),
@@ -556,10 +556,10 @@ class _BrowserScreenState extends State<BrowserScreen> {
               _ => null,
             },
             itemBuilder: (_) => [
-              const PopupMenuItem(value: 'open', child: Text('Öffnen')),
-              const PopupMenuItem(value: 'export', child: Text('Entschlüsseln nach …')),
-              const PopupMenuItem(value: 'rename', child: Text('Umbenennen …')),
-              const PopupMenuItem(value: 'delete', child: Text('Löschen …')),
+              const PopupMenuItem(value: 'open', child: Text('Open')),
+              const PopupMenuItem(value: 'export', child: Text('Decrypt to…')),
+              const PopupMenuItem(value: 'rename', child: Text('Rename…')),
+              const PopupMenuItem(value: 'delete', child: Text('Delete…')),
             ],
           ),
         );
@@ -592,13 +592,13 @@ class _AddButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return MenuAnchor(
       menuChildren: [
-        MenuItemButton(leadingIcon: const Icon(Icons.upload_file), onPressed: onFiles, child: const Text('Dateien …')),
-        MenuItemButton(leadingIcon: const Icon(Icons.drive_folder_upload), onPressed: onFolder, child: const Text('Ordner …')),
+        MenuItemButton(leadingIcon: const Icon(Icons.upload_file), onPressed: onFiles, child: const Text('Files…')),
+        MenuItemButton(leadingIcon: const Icon(Icons.drive_folder_upload), onPressed: onFolder, child: const Text('Folder…')),
       ],
       builder: (context, controller, _) => FloatingActionButton.extended(
         onPressed: () => controller.isOpen ? controller.close() : controller.open(),
         icon: const Icon(Icons.add),
-        label: const Text('Hinzufügen'),
+        label: const Text('Add'),
       ),
     );
   }
