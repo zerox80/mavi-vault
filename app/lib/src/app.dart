@@ -26,10 +26,10 @@ class _MavinatorAppState extends State<MavinatorApp> {
     super.initState();
     _lifecycle = AppLifecycleListener(
       onExitRequested: () async {
-        lockAll();
+        await lockAll();
         return AppExitResponse.exit;
       },
-      onDetach: lockAll,
+      onDetach: () => lockAll(),
     );
   }
 

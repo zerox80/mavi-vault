@@ -52,7 +52,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  DriveStatus dco_decode_box_autoadd_drive_status(dynamic raw);
+
+  @protected
   BridgeError dco_decode_bridge_error(dynamic raw);
+
+  @protected
+  DriveStatus dco_decode_drive_status(dynamic raw);
 
   @protected
   ErrorKind dco_decode_error_kind(dynamic raw);
@@ -80,6 +86,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  DriveStatus? dco_decode_opt_box_autoadd_drive_status(dynamic raw);
 
   @protected
   SlotInfo dco_decode_slot_info(dynamic raw);
@@ -136,7 +145,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  DriveStatus sse_decode_box_autoadd_drive_status(SseDeserializer deserializer);
+
+  @protected
   BridgeError sse_decode_bridge_error(SseDeserializer deserializer);
+
+  @protected
+  DriveStatus sse_decode_drive_status(SseDeserializer deserializer);
 
   @protected
   ErrorKind sse_decode_error_kind(SseDeserializer deserializer);
@@ -164,6 +179,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  DriveStatus? sse_decode_opt_box_autoadd_drive_status(
+    SseDeserializer deserializer,
+  );
 
   @protected
   SlotInfo sse_decode_slot_info(SseDeserializer deserializer);
@@ -223,7 +243,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_drive_status(
+    DriveStatus self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_error(BridgeError self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_drive_status(DriveStatus self, SseSerializer serializer);
 
   @protected
   void sse_encode_error_kind(ErrorKind self, SseSerializer serializer);
@@ -257,6 +286,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_drive_status(
+    DriveStatus? self,
+    SseSerializer serializer,
+  );
 
   @protected
   void sse_encode_slot_info(SlotInfo self, SseSerializer serializer);

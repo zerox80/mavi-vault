@@ -277,3 +277,45 @@ fn recovery_words_can_be_copied_row_by_row() {
     let parsed = RecoveryKey::parse(&rows.join("  ")).unwrap();
     assert_eq!(*parsed.words(), *w);
 }
+
+#[test]
+fn piecewise_write_and_random_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut v, rk) = Vault::create(storage(&dir)).unwrap();
+    let content = data(3 * 65536 + 1234, 9);
+
+    // In ungleich großen Stücken schreiben, wie es ein Laufwerk tut.
+    let mut w = v.new_writer().unwrap();
+    for piece in content.chunks(4096 + 17) {
+        w.write(piece).unwrap();
+    }
+    assert_eq!(w.len(), content.len() as u64);
+    let nb = w.finish().unwrap();
+    v.put_file("Ordner/groß.bin", nb, Some(1_700_000_000)).unwrap();
+    v.set_mtime("Ordner", 1_600_000_000).unwrap();
+    v.commit().unwrap();
+
+    // Verworfene Inhalte hinterlassen nichts.
+    let mut w = v.new_writer().unwrap();
+    w.write(b"wird verworfen").unwrap();
+    drop(w);
+    let w = v.new_writer().unwrap();
+    drop(w.finish().unwrap());
+    drop(v);
+
+    let v = Vault::unlock(storage(&dir), Unlock::Recovery(&rk)).unwrap();
+    assert_eq!(read(&v, "Ordner/groß.bin").unwrap(), content);
+    assert!(matches!(v.stat("Ordner").unwrap(), Some(mavinator_core::Entry::Dir { mtime: 1_600_000_000 })));
+    let mut r = v.open_reader("Ordner/groß.bin").unwrap();
+    assert_eq!(r.size(), content.len() as u64);
+    for (off, len) in [(0, 10), (65530, 20), (65536, 65536), (3 * 65536 + 1000, 5000), (100, 200_000)] {
+        let mut buf = vec![0u8; len];
+        let n = r.read_at(off as u64, &mut buf).unwrap();
+        let end = (off + len).min(content.len());
+        assert_eq!(n, end - off, "Länge bei {off}");
+        assert_eq!(&buf[..n], &content[off..end], "Inhalt bei {off}");
+    }
+    let mut buf = [0u8; 4];
+    assert_eq!(r.read_at(content.len() as u64 + 5, &mut buf).unwrap(), 0);
+    assert!(v.verify(|_| {}).unwrap().orphan_blobs.is_empty());
+}

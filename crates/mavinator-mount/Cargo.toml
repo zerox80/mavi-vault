@@ -1,0 +1,20 @@
+[package]
+name = "mavinator-mount"
+description = "Einen entsperrten Tresor als Laufwerk einhängen (Linux: FUSE)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+mavinator-core.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+fuser.workspace = true
+libc.workspace = true
+md-5.workspace = true
+tempfile.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

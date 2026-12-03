@@ -8,9 +8,13 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `check_name`, `guard`, `hostname`, `new`, `open_tpm`, `process_alive`, `remove_stale_temp_dirs`, `seal_to_bridge`, `slot_infos`, `storage`, `temp_base`, `vault_info`, `with`, `wrap`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 
 Future<TpmStatus> tpmStatus() => RustLib.instance.api.crateApiVaultTpmStatus();
+
+/// Kann ein Tresor auf diesem Gerät als Laufwerk eingehängt werden?
+Future<bool> driveSupported() =>
+    RustLib.instance.api.crateApiVaultDriveSupported();
 
 /// Liegt in diesem Ordner ein Tresor?
 Future<bool> isVault({required String path}) =>
@@ -50,6 +54,9 @@ abstract class OpenVault implements RustOpaqueInterface {
   /// Löscht Datei oder Ordner (mit Inhalt).
   Future<PlatformInt64> delete({required String path});
 
+  /// `None`, wenn nie eingehängt.
+  Future<DriveStatus?> driveStatus();
+
   /// Entschlüsselt eine Datei oder einen Ordner nach `target_dir/<name>`.
   Future<TransferResult> exportTo({
     required String path,
@@ -69,8 +76,12 @@ abstract class OpenVault implements RustOpaqueInterface {
 
   Future<List<FileEntry>> list({required String dir});
 
-  /// Vergisst den Schlüssel und löscht entschlüsselte Arbeitskopien.
-  void lock();
+  /// Hängt das Laufwerk aus, vergisst den Schlüssel und löscht entschlüsselte Arbeitskopien.
+  Future<void> lock();
+
+  /// Hängt den Tresor als Laufwerk `base_dir/name` ein (unter Linux sieht man es dann im
+  /// Dateimanager). Gibt den Ordner zurück. Ist es schon eingehängt, bleibt es dabei.
+  Future<String> mountDrive({required String baseDir, required String name});
 
   /// Erzeugt einen zusätzlichen Wiederherstellungsschlüssel und gibt seine 24 Wörter zurück.
   Future<List<String>> newRecoveryKey();
@@ -110,6 +121,8 @@ abstract class OpenVault implements RustOpaqueInterface {
         pin: pin,
       );
 
+  Future<void> unmountDrive();
+
   Future<VerifyResult> verify();
 }
 
@@ -129,6 +142,48 @@ class BridgeError implements FrbException {
           runtimeType == other.runtimeType &&
           kind == other.kind &&
           message == other.message;
+}
+
+/// Zustand des Laufwerks eines geöffneten Tresors.
+class DriveStatus {
+  final bool mounted;
+
+  /// Ordner, unter dem die Dateien zu sehen sind.
+  final String path;
+
+  /// Zählt Änderungen über das Laufwerk (Anzeige neu laden, wenn er sich ändert).
+  final PlatformInt64 changes;
+
+  /// Sekunden seit dem letzten Zugriff über das Laufwerk.
+  final PlatformInt64 idleSeconds;
+  final PlatformInt64 openFiles;
+
+  const DriveStatus({
+    required this.mounted,
+    required this.path,
+    required this.changes,
+    required this.idleSeconds,
+    required this.openFiles,
+  });
+
+  @override
+  int get hashCode =>
+      mounted.hashCode ^
+      path.hashCode ^
+      changes.hashCode ^
+      idleSeconds.hashCode ^
+      openFiles.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DriveStatus &&
+          runtimeType == other.runtimeType &&
+          mounted == other.mounted &&
+          path == other.path &&
+          changes == other.changes &&
+          idleSeconds == other.idleSeconds &&
+          openFiles == other.openFiles;
 }
 
 enum ErrorKind {

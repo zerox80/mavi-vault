@@ -1,5 +1,8 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'host.dart';
+import 'location.dart';
 import 'rust/api/vault.dart';
 
 const minPasswordLength = 10;
@@ -25,6 +28,7 @@ String errorText(Object e) {
     }
   }
   if (e is UnsupportedError) return e.message ?? e.toString();
+  if (e is PlatformException) return e.message ?? e.code;
   return e.toString();
 }
 
@@ -54,6 +58,64 @@ void showMessage(BuildContext context, String text) {
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(text)));
+}
+
+/// Ordner wählen, mit allem, was dazugehört: Unter Android vorher einmal „Zugriff auf alle
+/// Dateien“ erbitten. Fehler werden angezeigt; dann und bei Abbruch kommt `null` zurück.
+///
+/// [allowDocument]: Darf es ein Ordner auf USB-Laufwerk oder SD-Karte sein (Android)? Das kann
+/// bisher nur der Tresor selbst; Dateien hinzufügen und entschlüsseln brauchen echte Pfade.
+Future<String?> pickFolder(BuildContext context, String title, {bool allowDocument = true}) async {
+  try {
+    if (!await host.hasStorageAccess()) {
+      if (!context.mounted) return null;
+      final go = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.folder_open),
+          title: const Text('Zugriff auf Dateien'),
+          content: const Text(
+            'Ein Tresor ist ein normaler Ordner mit vielen verschlüsselten Dateien, z. B. auf '
+            'einem USB-Laufwerk. Damit mavinator ihn lesen und schreiben kann, braucht die App '
+            '„Zugriff auf alle Dateien“.\n\n'
+            'Gleich öffnen sich die Einstellungen: Schalter bei „mavinator“ einschalten und mit '
+            '„Zurück“ wieder hierher kommen.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Einstellungen öffnen')),
+          ],
+        ),
+      );
+      if (go != true) return null;
+      if (!await host.requestStorageAccess()) {
+        if (context.mounted) {
+          await showErrorDialog(
+            context,
+            'Ohne „Zugriff auf alle Dateien“ kann mavinator keine Tresor-Ordner öffnen oder anlegen.',
+            title: 'Kein Zugriff',
+          );
+        }
+        return null;
+      }
+    }
+    final dir = await host.pickFolder(title);
+    if (dir != null && !allowDocument && isDocumentLocation(dir)) {
+      if (context.mounted) {
+        await showErrorDialog(
+          context,
+          'Ordner auf USB-Laufwerken und SD-Karten kann mavinator hierfür noch nicht verwenden. '
+          'Bitte einen Ordner im internen Speicher wählen.',
+          title: 'Ordner nicht nutzbar',
+        );
+      }
+      return null;
+    }
+    return dir;
+  } catch (e) {
+    if (context.mounted) await showErrorDialog(context, e, title: 'Ordner nicht nutzbar');
+    return null;
+  }
 }
 
 Future<void> showErrorDialog(BuildContext context, Object error, {String title = 'Fehler'}) {

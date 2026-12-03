@@ -11,6 +11,7 @@ use mavinator_core::{
     transfer, Argon2Params, Error as CoreError, FsStorage, Header, RecoveryKey, SealError, Sealer, SlotKind, Storage,
     Unlock, Vault,
 };
+use mavinator_mount::{Drive, SharedVault};
 use mavinator_tpm::{Tpm2, BACKEND as TPM};
 use zeroize::Zeroizing;
 
@@ -18,6 +19,7 @@ use zeroize::Zeroizing;
 pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();
     remove_stale_temp_dirs();
+    mavinator_mount::cleanup_stale_mounts();
 }
 
 /// Basisordner für entschlüsselte Arbeitskopien (unter Linux im RAM).
@@ -195,6 +197,19 @@ pub struct TransferResult {
     pub errors: Vec<String>,
 }
 
+/// Zustand des Laufwerks eines geöffneten Tresors.
+#[derive(Debug, Clone)]
+pub struct DriveStatus {
+    pub mounted: bool,
+    /// Ordner, unter dem die Dateien zu sehen sind.
+    pub path: String,
+    /// Zählt Änderungen über das Laufwerk (Anzeige neu laden, wenn er sich ändert).
+    pub changes: i64,
+    /// Sekunden seit dem letzten Zugriff über das Laufwerk.
+    pub idle_seconds: i64,
+    pub open_files: i64,
+}
+
 #[derive(Debug, Clone)]
 pub struct VerifyResult {
     pub files_ok: i64,
@@ -205,8 +220,64 @@ pub struct VerifyResult {
 
 // ---- Hilfsfunktionen --------------------------------------------------------------------------
 
+/// Ist das ein Dokument-Ort (Android: Ordner auf USB-Laufwerk oder SD-Karte) statt eines Pfads?
+fn is_document(path: &str) -> bool {
+    path.starts_with("content://")
+}
+
 fn storage(path: &str) -> Arc<dyn Storage> {
+    #[cfg(target_os = "android")]
+    if is_document(path) {
+        return Arc::new(crate::saf::SafStorage::new(path));
+    }
     Arc::new(FsStorage::new(path))
+}
+
+/// Ordnername eines Tresors, auch bei Dokument-Orten (…/document/1A2B-3C4D%3AOrdner%2FTresor).
+fn location_name(path: &str) -> String {
+    let last = if is_document(path) {
+        let id = percent_decode(path.rsplit('/').next().unwrap_or(""));
+        let rel = id.split_once(':').map(|(_, r)| r.to_owned()).unwrap_or(id);
+        rel.rsplit('/').next().unwrap_or("").to_owned()
+    } else {
+        Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    };
+    if last.is_empty() { "Tresor".into() } else { last }
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Some(v) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Neuen Tresor einrichten: Schlüssel-Slots wie gewünscht.
+fn init_vault(
+    storage: Arc<dyn Storage>,
+    password: Option<&Zeroizing<String>>,
+    tpm: Option<&Tpm2>,
+    tpm_pin: Option<&Zeroizing<String>>,
+) -> Result<(Vault, RecoveryKey), CoreError> {
+    let (mut v, rk) = Vault::create(storage)?;
+    if let Some(pw) = password {
+        v.add_passphrase_slot(pw.as_bytes(), "Passwort", Argon2Params::DEFAULT)?;
+    }
+    if let Some(t) = tpm {
+        v.add_hardware_slot(t, tpm_pin.map(|p| p.as_bytes()), &hostname())?;
+    }
+    Ok((v, rk))
 }
 
 fn hostname() -> String {
@@ -286,6 +357,11 @@ pub fn tpm_status() -> TpmStatus {
     }
 }
 
+/// Kann ein Tresor auf diesem Gerät als Laufwerk eingehängt werden?
+pub fn drive_supported() -> bool {
+    mavinator_mount::supported()
+}
+
 /// Liegt in diesem Ordner ein Tresor?
 pub fn is_vault(path: String) -> bool {
     Header::exists(&*storage(&path))
@@ -304,18 +380,21 @@ pub fn inspect_vault(path: String) -> Res<VaultInfo> {
 #[frb(opaque)]
 pub struct OpenVault {
     path: String,
-    inner: Mutex<Option<Vault>>,
+    /// Geteilt mit dem Laufwerk.
+    inner: SharedVault,
     recovery_words: Mutex<Option<Vec<String>>>,
     temp_dir: Mutex<Option<PathBuf>>,
+    drive: Mutex<Option<Drive>>,
 }
 
 impl OpenVault {
     fn wrap(path: String, vault: Vault, recovery: Option<&RecoveryKey>) -> Self {
         Self {
             path,
-            inner: Mutex::new(Some(vault)),
+            inner: Arc::new(Mutex::new(Some(vault))),
             recovery_words: Mutex::new(recovery.map(|rk| rk.words().to_vec())),
             temp_dir: Mutex::new(None),
+            drive: Mutex::new(None),
         }
     }
 
@@ -344,6 +423,10 @@ impl OpenVault {
         let password = password.map(Zeroizing::new);
         let tpm_pin = tpm_pin.map(Zeroizing::new);
         let name = check_name(&name)?;
+        #[cfg(target_os = "android")]
+        if is_document(&parent_dir) {
+            return Self::create_document(&parent_dir, name, password.as_ref(), tpm_pin.as_ref(), use_tpm);
+        }
         let dir = Path::new(&parent_dir).join(name);
         let existed = dir.exists();
         if existed && fs::read_dir(&dir)?.next().is_some() {
@@ -355,17 +438,7 @@ impl OpenVault {
         let tpm = if use_tpm { Some(Tpm2::open()?) } else { None };
         fs::create_dir_all(&dir)?;
         let path = dir.to_string_lossy().into_owned();
-        let result = (|| -> Result<(Vault, RecoveryKey), CoreError> {
-            let (mut v, rk) = Vault::create(storage(&path))?;
-            if let Some(pw) = &password {
-                v.add_passphrase_slot(pw.as_bytes(), "Passwort", Argon2Params::DEFAULT)?;
-            }
-            if let Some(t) = &tpm {
-                v.add_hardware_slot(t, tpm_pin.as_ref().map(|p| p.as_bytes()), &hostname())?;
-            }
-            Ok((v, rk))
-        })();
-        match result {
+        match init_vault(storage(&path), password.as_ref(), tpm.as_ref(), tpm_pin.as_ref()) {
             Ok((v, rk)) => Ok(Self::wrap(path, v, Some(&rk))),
             Err(e) => {
                 // Halb angelegten Tresor wieder entfernen: niemand hat seine 24 Wörter gesehen.
@@ -377,6 +450,42 @@ impl OpenVault {
                     }
                 } else {
                     let _ = fs::remove_dir_all(&dir);
+                }
+                Err(e.into())
+            }
+        }
+    }
+
+    /// Wie [`OpenVault::create`], aber in einem Ordner auf USB-Laufwerk oder SD-Karte (Android).
+    #[cfg(target_os = "android")]
+    fn create_document(
+        parent: &str,
+        name: &str,
+        password: Option<&Zeroizing<String>>,
+        tpm_pin: Option<&Zeroizing<String>>,
+        use_tpm: bool,
+    ) -> Res<OpenVault> {
+        use crate::saf;
+        let loc = saf::child(parent, name)?;
+        let existed = saf::exists(&loc, "")?;
+        if existed && !saf::list(&loc, "")?.is_empty() {
+            return Err(BridgeError::new(
+                ErrorKind::AlreadyExists,
+                format!("Der Ordner „{name}“ existiert bereits und ist nicht leer."),
+            ));
+        }
+        let tpm = if use_tpm { Some(Tpm2::open()?) } else { None };
+        saf::mkdir(parent, name)?;
+        match init_vault(storage(&loc), password, tpm.as_ref(), tpm_pin) {
+            Ok((v, rk)) => Ok(Self::wrap(loc, v, Some(&rk))),
+            Err(e) => {
+                // Halb angelegten Tresor wieder entfernen: niemand hat seine 24 Wörter gesehen.
+                if existed {
+                    for n in ["vault.json", "vault.json.bak", "index", "blobs"] {
+                        let _ = saf::remove_all(&loc, n);
+                    }
+                } else {
+                    let _ = saf::remove_all(parent, name);
                 }
                 Err(e.into())
             }
@@ -437,7 +546,7 @@ impl OpenVault {
 
     /// Entschlüsselt eine Datei oder einen Ordner nach `target_dir/<name>`.
     pub fn export_to(&self, path: String, target_dir: String, overwrite: bool) -> Res<TransferResult> {
-        let root_name = Path::new(&self.path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Tresor".into());
+        let root_name = location_name(&self.path);
         let r = self.with(|v| transfer::export_into(v, &path, Path::new(&target_dir), &root_name, overwrite, |_, _| {}))?;
         Ok(TransferResult { files: r.files as i64, bytes: r.bytes as i64, errors: r.errors })
     }
@@ -537,9 +646,53 @@ impl OpenVault {
         self.with(|v| v.collect_garbage().map(|n| n as i64))
     }
 
-    /// Vergisst den Schlüssel und löscht entschlüsselte Arbeitskopien.
-    #[frb(sync)]
+    /// Hängt den Tresor als Laufwerk `base_dir/name` ein (unter Linux sieht man es dann im
+    /// Dateimanager). Gibt den Ordner zurück. Ist es schon eingehängt, bleibt es dabei.
+    pub fn mount_drive(&self, base_dir: String, name: String) -> Res<String> {
+        let mut d = self.drive.lock().map_err(|_| BridgeError::new(ErrorKind::Other, "interner Fehler"))?;
+        if let Some(drive) = d.as_ref() {
+            if drive.is_mounted() {
+                return Ok(drive.mountpoint().to_string_lossy().into_owned());
+            }
+        }
+        if let Some(old) = d.take() {
+            let _ = old.unmount();
+        }
+        drop(self.guard()?); // nur prüfen, ob noch entsperrt
+        let drive = Drive::mount(self.inner.clone(), Path::new(&self.path), Path::new(&base_dir), &name)
+            .map_err(|e| BridgeError::new(ErrorKind::Io, format!("Laufwerk konnte nicht eingehängt werden: {e}")))?;
+        let path = drive.mountpoint().to_string_lossy().into_owned();
+        *d = Some(drive);
+        Ok(path)
+    }
+
+    pub fn unmount_drive(&self) -> Res<()> {
+        let drive = self.drive.lock().ok().and_then(|mut d| d.take());
+        if let Some(drive) = drive {
+            drive.unmount()?;
+        }
+        Ok(())
+    }
+
+    /// `None`, wenn nie eingehängt.
+    pub fn drive_status(&self) -> Option<DriveStatus> {
+        let d = self.drive.lock().ok()?;
+        let drive = d.as_ref()?;
+        Some(DriveStatus {
+            mounted: drive.is_mounted(),
+            path: drive.mountpoint().to_string_lossy().into_owned(),
+            changes: drive.changes() as i64,
+            idle_seconds: drive.last_activity().elapsed().as_secs() as i64,
+            open_files: drive.open_files() as i64,
+        })
+    }
+
+    /// Hängt das Laufwerk aus, vergisst den Schlüssel und löscht entschlüsselte Arbeitskopien.
     pub fn lock(&self) {
+        let drive = self.drive.lock().ok().and_then(|mut d| d.take());
+        if let Some(drive) = drive {
+            let _ = drive.unmount();
+        }
         if let Ok(mut g) = self.inner.lock() {
             *g = None;
         }

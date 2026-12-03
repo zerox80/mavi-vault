@@ -5,6 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::blob::{self, BlobId};
 use crate::crypto::{self, Argon2Params, KEY_LEN, Key};
 use crate::error::{Error, Result, SealError};
+use crate::file::{FileReader, FileWriter, NewBlob};
 use crate::header::{FORMAT_NAME, FORMAT_VERSION, Header, Slot, SlotKind};
 use crate::index::{Entry, Index};
 use crate::paths;
@@ -106,10 +107,10 @@ fn unlock_master(header: &Header, vault_id: &[u8], how: Unlock<'_>) -> Result<Ke
     match how {
         Unlock::Recovery(rk) => {
             for slot in &header.slots {
-                if let SlotKind::Recovery { salt } = &slot.kind {
-                    if let Ok(k) = try_slot(slot, &rk.kek(salt)) {
-                        return Ok(k);
-                    }
+                if let SlotKind::Recovery { salt } = &slot.kind
+                    && let Ok(k) = try_slot(slot, &rk.kek(salt))
+                {
+                    return Ok(k);
                 }
             }
             Err(Error::NoMatchingSlot)
@@ -342,45 +343,110 @@ impl Vault {
     /// Encrypts `src` into the vault at `path`, replacing an existing file. Returns the size.
     pub fn write_file(&mut self, path: &str, src: &mut dyn Read, mtime: Option<u64>) -> Result<u64> {
         let p = paths::normalize(path)?;
+        self.check_file_target(&p)?;
+        let mut w = self.new_writer()?;
+        let mut buf = zeroize::Zeroizing::new(vec![0u8; blob::CHUNK]);
+        loop {
+            let n = match src.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e.into()),
+            };
+            w.write(&buf[..n])?;
+        }
+        let nb = w.finish()?;
+        let size = nb.size();
+        self.put_file(&p, nb, mtime)?;
+        Ok(size)
+    }
+
+    fn check_file_target(&self, p: &str) -> Result<()> {
         if p.is_empty() {
-            return Err(Error::InvalidPath(path.to_owned()));
+            return Err(Error::InvalidPath("/".into()));
         }
-        if let Some(Entry::Dir { .. }) = self.index.entries.get(&p) {
-            return Err(Error::IsDir(p));
+        if let Some(Entry::Dir { .. }) = self.index.entries.get(p) {
+            return Err(Error::IsDir(p.to_owned()));
         }
-        self.ensure_dirs(paths::parent(&p).unwrap_or(""))?;
+        Ok(())
+    }
+
+    /// Starts writing new file content; see [`FileWriter`].
+    pub fn new_writer(&self) -> Result<FileWriter> {
         let id: BlobId = crypto::random()?;
-        let id_hex = hex::encode(id);
-        let mut f = self.storage.create(&blob::storage_path(&id_hex))?;
-        let size = blob::encrypt(&self.blob_key, &id, src, &mut f)?;
-        f.commit()?;
-        let entry = Entry::File { size, mtime: mtime.unwrap_or_else(now), blob: id_hex };
+        let blob = hex::encode(id);
+        let f = self.storage.create(&blob::storage_path(&blob))?;
+        Ok(FileWriter { enc: blob::Encryptor::new(&self.blob_key, &id, f)?, blob, storage: self.storage.clone() })
+    }
+
+    /// Makes finished content the file at `path` (replacing an existing file).
+    pub fn put_file(&mut self, path: &str, mut content: NewBlob, mtime: Option<u64>) -> Result<()> {
+        let p = paths::normalize(path)?;
+        self.check_file_target(&p)?;
+        self.ensure_dirs(paths::parent(&p).unwrap_or(""))?;
+        let blob = content.blob.take().expect("unused content");
+        let entry = Entry::File { size: content.size, mtime: mtime.unwrap_or_else(now), blob };
         if let Some(Entry::File { blob, .. }) = self.index.entries.insert(p, entry) {
             self.pending_delete.push(blob);
         }
         self.dirty = true;
-        Ok(size)
+        Ok(())
+    }
+
+    /// Sets the modification time of a file or folder.
+    pub fn set_mtime(&mut self, path: &str, mtime: u64) -> Result<()> {
+        let p = paths::normalize(path)?;
+        if p.is_empty() {
+            return Ok(());
+        }
+        match self.index.entries.get_mut(&p) {
+            Some(Entry::Dir { mtime: m } | Entry::File { mtime: m, .. }) => {
+                if *m != mtime {
+                    *m = mtime;
+                    self.dirty = true;
+                }
+                Ok(())
+            }
+            None => Err(Error::NotFound(p)),
+        }
+    }
+
+    fn file_blob(&self, p: &str) -> Result<(u64, BlobId, &str)> {
+        let (size, blob_hex) = match self.index.entries.get(p) {
+            Some(Entry::File { size, blob, .. }) => (*size, blob.as_str()),
+            Some(Entry::Dir { .. }) => return Err(Error::IsDir(p.to_owned())),
+            None if p.is_empty() => return Err(Error::IsDir(p.to_owned())),
+            None => return Err(Error::NotFound(p.to_owned())),
+        };
+        let id: BlobId = hex::decode(blob_hex).ok().and_then(|v| v.try_into().ok()).ok_or_else(|| Error::corrupt("Blob-Id"))?;
+        Ok((size, id, blob_hex))
+    }
+
+    fn missing_blob(p: &str) -> impl Fn(io::Error) -> Error + '_ {
+        move |e| match e.kind() {
+            io::ErrorKind::NotFound => Error::corrupt(format!("Datenblock für {p} fehlt")),
+            _ => e.into(),
+        }
     }
 
     /// Decrypts the file at `path` into `dst`. Returns the size.
     pub fn read_file(&self, path: &str, dst: &mut dyn Write) -> Result<u64> {
         let p = paths::normalize(path)?;
-        let (size, blob_hex) = match self.index.entries.get(&p) {
-            Some(Entry::File { size, blob, .. }) => (*size, blob),
-            Some(Entry::Dir { .. }) => return Err(Error::IsDir(p)),
-            None if p.is_empty() => return Err(Error::IsDir(p)),
-            None => return Err(Error::NotFound(p)),
-        };
-        let id: BlobId = hex::decode(blob_hex).ok().and_then(|v| v.try_into().ok()).ok_or_else(|| Error::corrupt("Blob-Id"))?;
-        let (mut src, len) = self.storage.open(&blob::storage_path(blob_hex)).map_err(|e| match e.kind() {
-            io::ErrorKind::NotFound => Error::corrupt(format!("Datenblock für {p} fehlt")),
-            _ => e.into(),
-        })?;
+        let (size, id, blob_hex) = self.file_blob(&p)?;
+        let (mut src, len) = self.storage.open(&blob::storage_path(blob_hex)).map_err(Self::missing_blob(&p))?;
         let n = blob::decrypt(&self.blob_key, &id, &mut src, len, dst)?;
         if n != size {
             return Err(Error::corrupt(format!("Größe von {p} passt nicht zum Index")));
         }
         Ok(n)
+    }
+
+    /// Opens the file at `path` for reads at arbitrary positions; see [`FileReader`].
+    pub fn open_reader(&self, path: &str) -> Result<FileReader> {
+        let p = paths::normalize(path)?;
+        let (size, id, blob_hex) = self.file_blob(&p)?;
+        let src = self.storage.open_random(&blob::storage_path(blob_hex)).map_err(Self::missing_blob(&p))?;
+        FileReader::open(src, self.blob_key.clone(), id, size)
     }
 
     /// Removes a file or folder. Folders with content need `recursive`. Returns the number of

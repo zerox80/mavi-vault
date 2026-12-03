@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../host.dart';
+import '../location.dart';
 import '../registry.dart';
 import '../rust/api/vault.dart';
 import '../ui.dart';
@@ -143,7 +144,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
               const SizedBox(height: 12),
               Text(widget.entry.name, style: t.headlineSmall, textAlign: TextAlign.center),
               const SizedBox(height: 4),
-              Text(widget.entry.path, style: t.bodySmall, textAlign: TextAlign.center),
+              Text(locationLabel(widget.entry.path), style: t.bodySmall, textAlign: TextAlign.center),
               const SizedBox(height: 28),
               if (_loadError != null)
                 Text(errorText(_loadError!), style: TextStyle(color: scheme.error))

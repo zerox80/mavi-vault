@@ -14,6 +14,7 @@
 mod blob;
 pub mod crypto;
 mod error;
+mod file;
 pub mod header;
 mod index;
 mod paths;
@@ -24,8 +25,9 @@ mod vault;
 
 pub use crypto::Argon2Params;
 pub use error::{Error, Result, SealError};
+pub use file::{FileReader, FileWriter, NewBlob};
 pub use header::{Header, Slot, SlotKind};
 pub use index::Entry;
 pub use recovery::RecoveryKey;
-pub use storage::{FsStorage, Storage, StorageFile};
+pub use storage::{FsStorage, RandomRead, Storage, StorageFile};
 pub use vault::{DirEntry, Sealer, Unlock, Vault, VerifyReport};

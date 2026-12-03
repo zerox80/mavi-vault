@@ -69,7 +69,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 142203602;
+  int get rustContentHash => -1414084440;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -113,6 +113,10 @@ abstract class RustLibApi extends BaseApi {
     required String path,
   });
 
+  Future<DriveStatus?> crateApiVaultOpenVaultDriveStatus({
+    required OpenVault that,
+  });
+
   Future<TransferResult> crateApiVaultOpenVaultExportTo({
     required OpenVault that,
     required String path,
@@ -135,7 +139,13 @@ abstract class RustLibApi extends BaseApi {
     required String dir,
   });
 
-  void crateApiVaultOpenVaultLock({required OpenVault that});
+  Future<void> crateApiVaultOpenVaultLock({required OpenVault that});
+
+  Future<String> crateApiVaultOpenVaultMountDrive({
+    required OpenVault that,
+    required String baseDir,
+    required String name,
+  });
 
   Future<List<String>> crateApiVaultOpenVaultNewRecoveryKey({
     required OpenVault that,
@@ -178,7 +188,11 @@ abstract class RustLibApi extends BaseApi {
     String? pin,
   });
 
+  Future<void> crateApiVaultOpenVaultUnmountDrive({required OpenVault that});
+
   Future<VerifyResult> crateApiVaultOpenVaultVerify({required OpenVault that});
+
+  Future<bool> crateApiVaultDriveSupported();
 
   Future<void> crateApiVaultInitApp();
 
@@ -433,6 +447,42 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<DriveStatus?> crateApiVaultOpenVaultDriveStatus({
+    required OpenVault that,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenVault(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 7,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_drive_status,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiVaultOpenVaultDriveStatusConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVaultOpenVaultDriveStatusConstMeta =>
+      const TaskConstMeta(
+        debugName: "OpenVault_drive_status",
+        argNames: ["that"],
+      );
+
+  @override
   Future<TransferResult> crateApiVaultOpenVaultExportTo({
     required OpenVault that,
     required String path,
@@ -453,7 +503,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 8,
             port: port_,
           );
         },
@@ -493,7 +543,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 8,
+            funcId: 9,
             port: port_,
           );
         },
@@ -527,7 +577,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 9,
+            funcId: 10,
             port: port_,
           );
         },
@@ -555,7 +605,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_bool,
@@ -588,7 +638,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 11,
+            funcId: 12,
             port: port_,
           );
         },
@@ -609,16 +659,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   );
 
   @override
-  void crateApiVaultOpenVaultLock({required OpenVault that}) {
-    return handler.executeSync(
-      SyncTask(
-        callFfi: () {
+  Future<void> crateApiVaultOpenVaultLock({required OpenVault that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenVault(
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 13,
+            port: port_,
+          );
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -635,6 +690,46 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "OpenVault_lock", argNames: ["that"]);
 
   @override
+  Future<String> crateApiVaultOpenVaultMountDrive({
+    required OpenVault that,
+    required String baseDir,
+    required String name,
+  }) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenVault(
+            that,
+            serializer,
+          );
+          sse_encode_String(baseDir, serializer);
+          sse_encode_String(name, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 14,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_String,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiVaultOpenVaultMountDriveConstMeta,
+        argValues: [that, baseDir, name],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVaultOpenVaultMountDriveConstMeta =>
+      const TaskConstMeta(
+        debugName: "OpenVault_mount_drive",
+        argNames: ["that", "baseDir", "name"],
+      );
+
+  @override
   Future<List<String>> crateApiVaultOpenVaultNewRecoveryKey({
     required OpenVault that,
   }) {
@@ -649,7 +744,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 13,
+            funcId: 15,
             port: port_,
           );
         },
@@ -687,7 +782,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 14,
+            funcId: 16,
             port: port_,
           );
         },
@@ -718,7 +813,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_String,
@@ -751,7 +846,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 16,
+            funcId: 18,
             port: port_,
           );
         },
@@ -791,7 +886,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 17,
+            funcId: 19,
             port: port_,
           );
         },
@@ -824,7 +919,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that,
             serializer,
           );
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_list_String,
@@ -857,7 +952,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 19,
+            funcId: 21,
             port: port_,
           );
         },
@@ -893,7 +988,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 20,
+            funcId: 22,
             port: port_,
           );
         },
@@ -929,7 +1024,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 21,
+            funcId: 23,
             port: port_,
           );
         },
@@ -952,6 +1047,40 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiVaultOpenVaultUnmountDrive({required OpenVault that}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOpenVault(
+            that,
+            serializer,
+          );
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 24,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_bridge_error,
+        ),
+        constMeta: kCrateApiVaultOpenVaultUnmountDriveConstMeta,
+        argValues: [that],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVaultOpenVaultUnmountDriveConstMeta =>
+      const TaskConstMeta(
+        debugName: "OpenVault_unmount_drive",
+        argNames: ["that"],
+      );
+
+  @override
   Future<VerifyResult> crateApiVaultOpenVaultVerify({required OpenVault that}) {
     return handler.executeNormal(
       NormalTask(
@@ -964,7 +1093,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 22,
+            funcId: 25,
             port: port_,
           );
         },
@@ -983,6 +1112,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       const TaskConstMeta(debugName: "OpenVault_verify", argNames: ["that"]);
 
   @override
+  Future<bool> crateApiVaultDriveSupported() {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 26,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_bool,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiVaultDriveSupportedConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiVaultDriveSupportedConstMeta =>
+      const TaskConstMeta(debugName: "drive_supported", argNames: []);
+
+  @override
   Future<void> crateApiVaultInitApp() {
     return handler.executeNormal(
       NormalTask(
@@ -991,7 +1147,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 23,
+            funcId: 27,
             port: port_,
           );
         },
@@ -1019,7 +1175,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 24,
+            funcId: 28,
             port: port_,
           );
         },
@@ -1047,7 +1203,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 25,
+            funcId: 29,
             port: port_,
           );
         },
@@ -1074,7 +1230,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 26,
+            funcId: 30,
             port: port_,
           );
         },
@@ -1140,6 +1296,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  DriveStatus dco_decode_box_autoadd_drive_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_drive_status(raw);
+  }
+
+  @protected
   BridgeError dco_decode_bridge_error(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -1148,6 +1310,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return BridgeError(
       kind: dco_decode_error_kind(arr[0]),
       message: dco_decode_String(arr[1]),
+    );
+  }
+
+  @protected
+  DriveStatus dco_decode_drive_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return DriveStatus(
+      mounted: dco_decode_bool(arr[0]),
+      path: dco_decode_String(arr[1]),
+      changes: dco_decode_i_64(arr[2]),
+      idleSeconds: dco_decode_i_64(arr[3]),
+      openFiles: dco_decode_i_64(arr[4]),
     );
   }
 
@@ -1212,6 +1389,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   String? dco_decode_opt_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_String(raw);
+  }
+
+  @protected
+  DriveStatus? dco_decode_opt_box_autoadd_drive_status(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_drive_status(raw);
   }
 
   @protected
@@ -1366,11 +1549,36 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  DriveStatus sse_decode_box_autoadd_drive_status(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_drive_status(deserializer));
+  }
+
+  @protected
   BridgeError sse_decode_bridge_error(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_kind = sse_decode_error_kind(deserializer);
     var var_message = sse_decode_String(deserializer);
     return BridgeError(kind: var_kind, message: var_message);
+  }
+
+  @protected
+  DriveStatus sse_decode_drive_status(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_mounted = sse_decode_bool(deserializer);
+    var var_path = sse_decode_String(deserializer);
+    var var_changes = sse_decode_i_64(deserializer);
+    var var_idleSeconds = sse_decode_i_64(deserializer);
+    var var_openFiles = sse_decode_i_64(deserializer);
+    return DriveStatus(
+      mounted: var_mounted,
+      path: var_path,
+      changes: var_changes,
+      idleSeconds: var_idleSeconds,
+      openFiles: var_openFiles,
+    );
   }
 
   @protected
@@ -1458,6 +1666,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_String(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  DriveStatus? sse_decode_opt_box_autoadd_drive_status(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_drive_status(deserializer));
     } else {
       return null;
     }
@@ -1625,10 +1846,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_drive_status(
+    DriveStatus self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_drive_status(self, serializer);
+  }
+
+  @protected
   void sse_encode_bridge_error(BridgeError self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_error_kind(self.kind, serializer);
     sse_encode_String(self.message, serializer);
+  }
+
+  @protected
+  void sse_encode_drive_status(DriveStatus self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.mounted, serializer);
+    sse_encode_String(self.path, serializer);
+    sse_encode_i_64(self.changes, serializer);
+    sse_encode_i_64(self.idleSeconds, serializer);
+    sse_encode_i_64(self.openFiles, serializer);
   }
 
   @protected
@@ -1709,6 +1949,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_String(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_drive_status(
+    DriveStatus? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_drive_status(self, serializer);
     }
   }
 
@@ -1828,6 +2081,10 @@ class OpenVaultImpl extends RustOpaque implements OpenVault {
   Future<PlatformInt64> delete({required String path}) =>
       RustLib.instance.api.crateApiVaultOpenVaultDelete(that: this, path: path);
 
+  /// `None`, wenn nie eingehängt.
+  Future<DriveStatus?> driveStatus() =>
+      RustLib.instance.api.crateApiVaultOpenVaultDriveStatus(that: this);
+
   /// Entschlüsselt eine Datei oder einen Ordner nach `target_dir/<name>`.
   Future<TransferResult> exportTo({
     required String path,
@@ -1859,8 +2116,18 @@ class OpenVaultImpl extends RustOpaque implements OpenVault {
   Future<List<FileEntry>> list({required String dir}) =>
       RustLib.instance.api.crateApiVaultOpenVaultList(that: this, dir: dir);
 
-  /// Vergisst den Schlüssel und löscht entschlüsselte Arbeitskopien.
-  void lock() => RustLib.instance.api.crateApiVaultOpenVaultLock(that: this);
+  /// Hängt das Laufwerk aus, vergisst den Schlüssel und löscht entschlüsselte Arbeitskopien.
+  Future<void> lock() =>
+      RustLib.instance.api.crateApiVaultOpenVaultLock(that: this);
+
+  /// Hängt den Tresor als Laufwerk `base_dir/name` ein (unter Linux sieht man es dann im
+  /// Dateimanager). Gibt den Ordner zurück. Ist es schon eingehängt, bleibt es dabei.
+  Future<String> mountDrive({required String baseDir, required String name}) =>
+      RustLib.instance.api.crateApiVaultOpenVaultMountDrive(
+        that: this,
+        baseDir: baseDir,
+        name: name,
+      );
 
   /// Erzeugt einen zusätzlichen Wiederherstellungsschlüssel und gibt seine 24 Wörter zurück.
   Future<List<String>> newRecoveryKey() =>
@@ -1884,6 +2151,9 @@ class OpenVaultImpl extends RustOpaque implements OpenVault {
   /// Die 24 Wörter eines gerade angelegten Tresors bzw. Schlüssels. Nur einmal abrufbar.
   List<String> takeRecoveryWords() =>
       RustLib.instance.api.crateApiVaultOpenVaultTakeRecoveryWords(that: this);
+
+  Future<void> unmountDrive() =>
+      RustLib.instance.api.crateApiVaultOpenVaultUnmountDrive(that: this);
 
   Future<VerifyResult> verify() =>
       RustLib.instance.api.crateApiVaultOpenVaultVerify(that: this);

@@ -43,6 +43,16 @@ class _BrowserScreenState extends State<BrowserScreen> {
   Timer? _idle;
   int _running = 0;
   final _crumbs = ScrollController();
+  bool _locking = false;
+
+  // Laufwerk
+  String? _drivePath;
+  bool _driveMounted = false;
+  String? _driveError;
+  int _driveChanges = 0;
+  int _driveIdle = 0;
+  int _driveOpenFiles = 0;
+  Timer? _drivePoll;
 
   OpenVault get vault => widget.vault;
 
@@ -52,12 +62,14 @@ class _BrowserScreenState extends State<BrowserScreen> {
     openVaults.add(vault);
     _resetIdle();
     _load();
+    _mountDrive();
   }
 
   @override
   void dispose() {
     _watch?.cancel();
     _idle?.cancel();
+    _drivePoll?.cancel();
     _crumbs.dispose();
     vault.lock();
     openVaults.remove(vault);
@@ -68,21 +80,117 @@ class _BrowserScreenState extends State<BrowserScreen> {
 
   void _resetIdle() {
     _idle?.cancel();
-    _idle = Timer(autoLockAfter, () {
-      if (!mounted) return;
-      if (_running > 0) return _resetIdle();
-      _lock(auto: true);
-    });
+    _idle = Timer(autoLockAfter, _idleCheck);
   }
 
-  void _lock({bool auto = false}) {
-    vault.lock();
+  void _idleCheck() {
+    if (!mounted) return;
+    // Wer gerade im Dateimanager mit dem Laufwerk arbeitet oder dort Dateien offen hat, ist
+    // nicht untätig.
+    final driveBusy = _driveMounted && (_driveIdle < autoLockAfter.inSeconds || _driveOpenFiles > 0);
+    if (_running > 0 || driveBusy) {
+      _idle = Timer(const Duration(minutes: 1), _idleCheck);
+      return;
+    }
+    _lock(auto: true);
+  }
+
+  Future<void> _lock({bool auto = false}) async {
+    if (_locking) return;
+    _locking = true;
+    _drivePoll?.cancel();
     openVaults.remove(vault);
     final messenger = ScaffoldMessenger.of(context);
-    Navigator.of(context).popUntil((r) => r.isFirst);
+    final nav = Navigator.of(context);
+    await vault.lock();
+    nav.popUntil((r) => r.isFirst);
     messenger.showSnackBar(SnackBar(
       content: Text(auto ? '„${widget.name}“ wurde nach Untätigkeit gesperrt.' : '„${widget.name}“ ist gesperrt.'),
     ));
+  }
+
+  // ---- Laufwerk ------------------------------------------------------------------------------
+
+  Future<void> _mountDrive() async {
+    if (!await driveSupported()) return;
+    try {
+      final path = await vault.mountDrive(baseDir: await host.driveBase(), name: widget.name);
+      if (!mounted) return;
+      setState(() {
+        _drivePath = path;
+        _driveMounted = true;
+        _driveError = null;
+      });
+      _drivePoll ??= Timer.periodic(const Duration(seconds: 2), (_) => _pollDrive());
+    } catch (e) {
+      if (mounted) setState(() => _driveError = errorText(e));
+    }
+  }
+
+  Future<void> _pollDrive() async {
+    if (_locking || vault.isLocked()) return;
+    final s = await vault.driveStatus();
+    if (s == null || !mounted) return;
+    final changed = s.changes != _driveChanges;
+    setState(() {
+      _driveMounted = s.mounted;
+      _drivePath = s.path;
+      _driveIdle = s.idleSeconds;
+      _driveOpenFiles = s.openFiles;
+      _driveChanges = s.changes;
+    });
+    if (changed) await _load();
+  }
+
+  Future<void> _openDrive() async {
+    try {
+      await host.open(_drivePath!);
+    } catch (e) {
+      if (mounted) await showErrorDialog(context, e);
+    }
+  }
+
+  static String _pretty(String path) {
+    final home = Platform.environment['HOME'];
+    return home != null && path.startsWith('$home/') ? '~${path.substring(home.length)}' : path;
+  }
+
+  Widget _driveBanner(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final t = Theme.of(context).textTheme;
+    if (_driveError != null) {
+      return MaterialBanner(
+        leading: const Icon(Icons.usb_off),
+        content: Text(_driveError!),
+        actions: [TextButton(onPressed: _mountDrive, child: const Text('Erneut versuchen'))],
+      );
+    }
+    if (_drivePath == null) return const SizedBox.shrink();
+    if (!_driveMounted) {
+      return MaterialBanner(
+        leading: const Icon(Icons.eject),
+        content: const Text('Das Laufwerk wurde ausgehängt. Der Tresor ist aber noch entsperrt.'),
+        actions: [FilledButton(onPressed: _mountDrive, child: const Text('Wieder einhängen'))],
+      );
+    }
+    return Container(
+      color: scheme.primaryContainer,
+      padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
+      child: Row(children: [
+        Icon(Icons.storage, color: scheme.onPrimaryContainer),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Als Laufwerk geöffnet: ${_pretty(_drivePath!)}',
+                style: t.titleSmall?.copyWith(color: scheme.onPrimaryContainer), overflow: TextOverflow.ellipsis),
+            Text('Was du dort hineinlegst, wird automatisch verschlüsselt. Beim Sperren verschwindet das Laufwerk.',
+                style: t.bodySmall?.copyWith(color: scheme.onPrimaryContainer)),
+          ]),
+        ),
+        const SizedBox(width: 12),
+        FilledButton.icon(onPressed: _openDrive, icon: const Icon(Icons.folder_open), label: const Text('Im Dateimanager öffnen')),
+      ]),
+    );
   }
 
   /// Führt eine Tresor-Aktion mit Fortschrittsdialog aus und lädt danach neu.
@@ -184,7 +292,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   Future<void> _addFolder() async {
-    final dir = await host.pickFolder('Ordner zum Hinzufügen wählen');
+    final dir = await pickFolder(context, 'Ordner zum Hinzufügen wählen', allowDocument: false);
     if (dir == null) return;
     await _import([dir]);
   }
@@ -198,7 +306,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   }
 
   Future<void> _export(FileEntry? e) async {
-    final target = await host.pickFolder('Wohin entschlüsseln?');
+    final target = await pickFolder(context, 'Wohin entschlüsseln?', allowDocument: false);
     if (target == null || !mounted) return;
     final path = e?.path ?? '';
     final label = e == null ? 'Tresor' : '„${e.name}“';
@@ -348,6 +456,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
           ),
           floatingActionButton: _AddButton(onFiles: _addFiles, onFolder: _addFolder),
           body: Column(children: [
+            _driveBanner(context),
             _breadcrumbs(context),
             for (final c in _changed) _changedBanner(c),
             const Divider(height: 1),

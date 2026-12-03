@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
 import '../host.dart';
+import '../location.dart';
 import '../registry.dart';
 import '../rust/api/vault.dart';
 import '../ui.dart';
@@ -28,8 +31,12 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     registry.addListener(_changed);
+    registry.refresh();
     // Laufwerke kommen und gehen: Verfügbarkeit regelmäßig neu anzeigen.
-    _poll = Timer.periodic(const Duration(seconds: 4), (_) => _changed());
+    _poll = Timer.periodic(const Duration(seconds: 4), (_) {
+      registry.refresh();
+      _changed();
+    });
   }
 
   @override
@@ -48,30 +55,56 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _addExisting() async {
-    final dir = await host.pickFolder('Tresor-Ordner wählen');
+    final dir = await pickFolder(context, 'Tresor-Ordner wählen');
     if (dir == null || !mounted) return;
-    if (!await isVault(path: dir)) {
-      if (!mounted) return;
-      await showErrorDialog(
-        context,
-        'In diesem Ordner liegt kein Tresor (vault.json fehlt).\n\n$dir',
-        title: 'Kein Tresor',
-      );
+    final VaultEntry entry;
+    try {
+      if (!await isVault(path: dir)) {
+        if (!mounted) return;
+        final problem = _readProblem(dir);
+        await showErrorDialog(
+          context,
+          problem != null
+              ? 'mavinator darf diesen Ordner nicht lesen:\n$dir\n\nAndroid meldet: $problem'
+              : 'In diesem Ordner liegt kein Tresor (vault.json fehlt).\n\n${locationLabel(dir)}\n\n'
+                  'Bitte den Tresor-Ordner selbst wählen, also den Ordner, in dem vault.json liegt.',
+          title: problem != null ? 'Kein Zugriff' : 'Kein Tresor',
+        );
+        return;
+      }
+      entry = await registry.add(dir);
+    } catch (e) {
+      if (mounted) await showErrorDialog(context, e);
       return;
     }
-    final entry = await registry.add(dir);
     if (mounted) await _open(entry);
   }
 
+  /// Liegt es am fehlenden Zugriff, dass dort kein Tresor gefunden wurde? Liefert dann die
+  /// Fehlermeldung des Systems, sonst `null` (vault.json fehlt wirklich).
+  String? _readProblem(String dir) {
+    if (isDocumentLocation(dir)) return null;
+    try {
+      final names = Directory(dir).listSync().map((e) => p.basename(e.path)).toSet();
+      if (!names.contains('vault.json')) return null;
+      File(p.join(dir, 'vault.json')).openSync().closeSync();
+      return 'vault.json ist da, lässt sich aber nicht lesen.';
+    } on FileSystemException catch (e) {
+      return e.osError?.message ?? e.message;
+    }
+  }
+
   Future<void> _open(VaultEntry entry) async {
-    if (!entry.available) {
+    if (!entry.available && !(isDocumentLocation(entry.path) && await isVault(path: entry.path))) {
+      if (!mounted) return;
       await showErrorDialog(
         context,
-        'Der Ordner ist nicht erreichbar:\n${entry.path}\n\nIst das Laufwerk angeschlossen?',
+        'Der Ordner ist nicht erreichbar:\n${locationLabel(entry.path)}\n\nIst das Laufwerk angeschlossen?',
         title: 'Tresor nicht gefunden',
       );
       return;
     }
+    if (!mounted) return;
     await Navigator.push(
       context,
       MaterialPageRoute<void>(builder: (_) => UnlockScreen(registry: registry, entry: entry)),
@@ -179,7 +212,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                     title: Text(e.name),
                     subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(e.path, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      Text(locationLabel(e.path), maxLines: 1, overflow: TextOverflow.ellipsis),
                       if (!ok)
                         Text('Nicht gefunden – Laufwerk angeschlossen?', style: TextStyle(color: scheme.error))
                       else if (e.lastOpened != null)

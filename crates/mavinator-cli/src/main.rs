@@ -99,6 +99,16 @@ enum Cmd {
     /// Schlüssel-Slots verwalten
     #[command(subcommand)]
     Slot(SlotCmd),
+    /// Tresor als Laufwerk einhängen (bis Strg+C): Dateien einfach im Dateimanager hineinkopieren
+    Mount {
+        dir: PathBuf,
+        /// Ordner, in dem das Laufwerk erscheint
+        #[arg(long, default_value = "~/Tresore")]
+        into: String,
+        /// Name des Laufwerks (Standard: Name des Tresor-Ordners)
+        #[arg(long)]
+        name: Option<String>,
+    },
     /// Alle Dateien testweise entschlüsseln und auf Schäden prüfen
     Verify {
         dir: PathBuf,
@@ -477,6 +487,42 @@ fn cmd_verify(v: &mut Vault, gc: bool) -> Res<()> {
     if r.damaged.is_empty() { Ok(()) } else { Err(format!("{} beschädigte Datei(en)", r.damaged.len()).into()) }
 }
 
+fn cmd_mount(dir: &Path, vault: Vault, into: &str, name: Option<String>) -> Res<()> {
+    use std::sync::{Mutex, mpsc};
+    use std::time::Duration;
+
+    let base = match into.strip_prefix("~/") {
+        Some(rest) => PathBuf::from(std::env::var_os("HOME").ok_or("HOME ist nicht gesetzt")?).join(rest),
+        None => PathBuf::from(into),
+    };
+    let root = std::fs::canonicalize(dir)?;
+    let name = name.unwrap_or_else(|| root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "Tresor".into()));
+    let shared: mavinator_mount::SharedVault = Arc::new(Mutex::new(Some(vault)));
+    let drive = mavinator_mount::Drive::mount(shared.clone(), &root, &base, &name)?;
+    println!("Eingehängt unter {}", drive.mountpoint().display());
+    println!("Alles, was du dort hineinlegst, wird verschlüsselt. Strg+C sperrt den Tresor wieder.");
+    let (tx, rx) = mpsc::channel();
+    ctrlc::set_handler(move || {
+        let _ = tx.send(());
+    })?;
+    loop {
+        match rx.recv_timeout(Duration::from_secs(1)) {
+            Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) if !drive.is_mounted() => {
+                println!("Das Laufwerk wurde ausgehängt.");
+                break;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
+    println!("Wird gesperrt …");
+    let r = drive.unmount();
+    shared.lock().map_err(|_| "interner Fehler")?.take();
+    r?;
+    println!("Gesperrt.");
+    Ok(())
+}
+
 fn run(cli: Cli) -> Res<()> {
     let m = cli.unlock;
     match cli.cmd {
@@ -519,6 +565,7 @@ fn run(cli: Cli) -> Res<()> {
             Ok(())
         }
         Cmd::Verify { dir, gc } => cmd_verify(&mut open(&dir, m)?, gc),
+        Cmd::Mount { dir, into, name } => cmd_mount(&dir, open(&dir, m)?, &into, name),
     }
 }
 

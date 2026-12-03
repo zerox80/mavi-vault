@@ -5,6 +5,9 @@ import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'location.dart';
+import 'rust/api/vault.dart' show isVault;
+
 /// Ein bekannter Tresor in der Liste der App. Der Tresor selbst ist nur ein Ordner irgendwo auf
 /// der Platte (z. B. auf der externen SSD); die App merkt sich nur, wo er liegt.
 class VaultEntry {
@@ -14,16 +17,21 @@ class VaultEntry {
   String name;
   DateTime? lastOpened;
 
+  /// Nur für Dokument-Orte (Android, USB): Ergebnis der letzten Prüfung durch
+  /// [VaultRegistry.refresh], weil sie sich nur asynchron prüfen lassen.
+  bool? _reachable;
+
   /// Liegt der Tresor-Ordner gerade erreichbar vor (Laufwerk angeschlossen)?
-  bool get available =>
-      File(p.join(path, 'vault.json')).existsSync() || File(p.join(path, 'vault.json.bak')).existsSync();
+  bool get available => isDocumentLocation(path)
+      ? (_reachable ?? false)
+      : File(p.join(path, 'vault.json')).existsSync() || File(p.join(path, 'vault.json.bak')).existsSync();
 
   factory VaultEntry.fromJson(Map<String, dynamic> j) {
     final path = j['path'] as String;
     final last = j['lastOpened'];
     return VaultEntry(
       path: path,
-      name: (j['name'] as String?) ?? p.basename(path),
+      name: (j['name'] as String?) ?? locationName(path),
       lastOpened: last is int ? DateTime.fromMillisecondsSinceEpoch(last) : null,
     );
   }
@@ -59,7 +67,27 @@ class VaultRegistry extends ChangeNotifier {
     return r;
   }
 
-  static String normalize(String path) => p.normalize(p.absolute(path));
+  static String normalize(String path) => isDocumentLocation(path) ? path : p.normalize(p.absolute(path));
+
+  /// Prüft Tresore auf USB-Laufwerken (Android) neu; die übrigen prüft [VaultEntry.available]
+  /// direkt.
+  Future<void> refresh() async {
+    var changed = false;
+    for (final e in List.of(_entries)) {
+      if (!isDocumentLocation(e.path)) continue;
+      bool ok;
+      try {
+        ok = await isVault(path: e.path);
+      } catch (_) {
+        ok = false;
+      }
+      if (ok != e._reachable) {
+        e._reachable = ok;
+        changed = true;
+      }
+    }
+    if (changed) notifyListeners();
+  }
 
   /// Zuletzt geöffnete zuerst, dann alphabetisch.
   List<VaultEntry> get entries {
@@ -85,7 +113,8 @@ class VaultRegistry extends ChangeNotifier {
     var e = find(path);
     if (e == null) {
       final n = normalize(path);
-      e = VaultEntry(path: n, name: name ?? p.basename(n));
+      e = VaultEntry(path: n, name: name ?? locationName(n));
+      if (isDocumentLocation(n)) e._reachable = true; // gerade erst gewählt bzw. angelegt
       _entries.add(e);
     } else if (name != null) {
       e.name = name;

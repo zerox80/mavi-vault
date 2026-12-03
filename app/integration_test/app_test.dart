@@ -36,7 +36,16 @@ class FakeHost extends Host {
 
   @override
   Future<TpmStatus> tpm() async => const TpmStatus(present: true, usable: true, message: 'TPM 2.0 bereit.');
+
+  @override
+  Future<String> driveBase() async => '$workDir/mnt';
 }
+
+/// Ist ein mavinator-Laufwerk dieses Tests eingehängt? (Andere, z. B. von der echten App,
+/// zählen nicht.)
+bool anyDriveMounted() => File('/proc/self/mountinfo')
+    .readAsLinesSync()
+    .any((l) => l.contains('fuse.mavinator') && l.contains(' $workDir/mnt/'));
 
 Future<void> waitFor(WidgetTester t, Finder f, {Duration timeout = const Duration(seconds: 60)}) async {
   final end = DateTime.now().add(timeout);
@@ -133,6 +142,13 @@ void main() {
     await tap(t, find.text('Weiter'));
     await waitFor(t, find.text('Der Tresor ist leer'));
 
+    // ---- Laufwerk wird beim Öffnen eingehängt ----
+    final drive = Directory('$workDir/mnt/Privat');
+    await waitFor(t, find.text('Im Dateimanager öffnen'));
+    expect(drive.existsSync(), isTrue);
+    expect(anyDriveMounted(), isTrue);
+    expect(drive.listSync(), isEmpty);
+
     // ---- Befüllen ----
     fake.files = ['${src.path}/Steuer 2025.pdf', '${src.path}/Urlaub.jpg'];
     await tap(t, find.text('Hinzufügen'));
@@ -145,6 +161,16 @@ void main() {
     await tap(t, find.text('Ordner …'));
     await waitFor(t, find.text('Verträge'));
     await shot(t, '04_inhalt');
+
+    // ---- Über das Laufwerk lesen und schreiben ----
+    expect(File('${drive.path}/Steuer 2025.pdf').readAsBytesSync(),
+        File('${src.path}/Steuer 2025.pdf').readAsBytesSync());
+    expect(File('${drive.path}/Verträge/Miete.txt').readAsStringSync(), 'Mietvertrag, Fassung 1\n');
+    Directory('${drive.path}/Notizen').createSync();
+    File('${drive.path}/Notizen/Einkauf.txt').writeAsStringSync('Milch, Brot\n');
+    File('${src.path}/Urlaub.jpg').copySync('${drive.path}/Notizen/Urlaub Kopie.jpg');
+    await waitFor(t, find.text('Notizen'), timeout: const Duration(seconds: 10)); // App merkt es von selbst
+    await shot(t, '04b_laufwerk');
 
     // ---- Öffnen, bearbeiten, zurückspeichern ----
     await tap(t, find.text('Verträge'));
@@ -169,6 +195,16 @@ void main() {
       await t.pump();
     }
     expect(File(fake.opened.last).readAsStringSync(), 'Mietvertrag, Fassung 2\n');
+    // Das Laufwerk zeigt die in der App gespeicherte Fassung.
+    expect(File('${drive.path}/Verträge/Miete.txt').readAsStringSync(), 'Mietvertrag, Fassung 2\n');
+
+    // „Im Dateimanager öffnen“ öffnet den Laufwerks-Ordner.
+    await tap(t, find.text('Im Dateimanager öffnen'));
+    for (var i = 0; i < 50 && fake.opened.length < 3; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await t.pump();
+    }
+    expect(fake.opened.last, drive.path);
 
     // ---- Schlüssel ----
     await tap(t, find.byTooltip('Mehr'));
@@ -183,6 +219,8 @@ void main() {
     await tap(t, find.byIcon(Icons.lock));
     await waitFor(t, find.text('Privat'));
     expect(copy.existsSync(), isFalse, reason: 'Arbeitskopie nach dem Sperren noch da');
+    expect(drive.existsSync(), isFalse, reason: 'Laufwerk nach dem Sperren noch da');
+    expect(anyDriveMounted(), isFalse);
     await shot(t, '07_liste');
 
     // ---- Entsperren ----
@@ -196,11 +234,22 @@ void main() {
     await tap(t, find.byIcon(Icons.lock_open));
     await waitFor(t, find.text('Steuer 2025.pdf'));
     expect(find.text('Urlaub.jpg'), findsOneWidget);
+    expect(find.text('Notizen'), findsOneWidget); // über das Laufwerk Gespeichertes ist noch da
+    await waitFor(t, find.text('Im Dateimanager öffnen'));
+    expect(File('${drive.path}/Notizen/Einkauf.txt').readAsStringSync(), 'Milch, Brot\n');
+    expect(File('${drive.path}/Notizen/Urlaub Kopie.jpg').readAsBytesSync(),
+        File('${src.path}/Urlaub.jpg').readAsBytesSync());
     await tap(t, find.text('Verträge'));
     await waitFor(t, find.text('Miete.txt'));
     await shot(t, '09_unterordner');
     await tap(t, find.byIcon(Icons.lock));
     await waitFor(t, find.text('Privat'));
     expect(openVaults, isEmpty);
+    expect(drive.existsSync(), isFalse);
+    expect(anyDriveMounted(), isFalse);
+    // Im Tresor-Ordner steht nichts im Klartext.
+    final names = ssd.listSync(recursive: true).map((e) => e.path).join('\n');
+    expect(names, isNot(contains('Notizen')));
+    expect(names, isNot(contains('Einkauf')));
   });
 }

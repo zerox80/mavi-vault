@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:path/path.dart' as p;
 
 import '../host.dart';
+import '../location.dart';
 import '../registry.dart';
 import '../rust/api/vault.dart';
 import '../ui.dart';
@@ -50,7 +50,7 @@ class _CreateScreenState extends State<CreateScreen> {
   }
 
   Future<void> _pickParent() async {
-    final dir = await host.pickFolder('Wo soll der Tresor liegen?');
+    final dir = await pickFolder(context, 'Wo soll der Tresor liegen?');
     if (dir != null) setState(() => _parent = dir);
     setState(() => _pickedOnce = true);
   }
@@ -91,7 +91,7 @@ class _CreateScreenState extends State<CreateScreen> {
     final t = Theme.of(context).textTheme;
     final scheme = Theme.of(context).colorScheme;
     final tpmUsable = _tpm?.usable ?? false;
-    final target = _parent == null ? null : p.join(_parent!, _name.text.trim());
+    final target = _parent == null ? null : childLabel(_parent!, _name.text.trim());
     return Scaffold(
       appBar: AppBar(title: const Text('Neuer Tresor')),
       body: Form(
@@ -112,7 +112,7 @@ class _CreateScreenState extends State<CreateScreen> {
                 OutlinedButton.icon(
                   onPressed: _pickParent,
                   icon: const Icon(Icons.folder_open),
-                  label: Text(_parent ?? 'Ordner wählen …', overflow: TextOverflow.ellipsis),
+                  label: Text(_parent == null ? 'Ordner wählen …' : locationLabel(_parent!), overflow: TextOverflow.ellipsis),
                 ),
                 if (_pickedOnce && _parent == null)
                   Padding(

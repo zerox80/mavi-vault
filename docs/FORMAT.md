@@ -107,3 +107,29 @@ aad_i:          Kopf ‖ i (u64 BE) ‖ letzter-Chunk-Flag (u8)
 - **Nur ein Schreiber gleichzeitig.** Den Tresor nicht auf zwei Geräten zugleich bearbeiten.
 - Der entsperrte Hauptschlüssel liegt im RAM des laufenden Programms. Gegen Schadsoftware auf dem
   entsperrten Gerät hilft keine Verschlüsselung.
+
+## Laufwerk (FUSE)
+
+Ein entsperrter Tresor kann als Laufwerk eingehängt werden (`mavinator mount`, in der App
+automatisch). Am Format ändert das nichts: Das Laufwerk schreibt dieselben Blobs und denselben
+Index wie die App.
+
+- Dateien, die von vorn nach hinten geschrieben werden (Kopieren, Speichern), werden beim Schreiben
+  in 64-KiB-Blöcken verschlüsselt. Es landet kein Klartext auf der Platte.
+- Schreibt ein Programm kreuz und quer in eine Datei, legt das Laufwerk bis zum Schließen eine
+  unverschlüsselte Arbeitskopie an. Sie ist eine namenlose Datei (`O_TMPFILE`) in
+  `$XDG_RUNTIME_DIR`, also im RAM, und verschwindet spätestens mit dem Programm. RAM kann in den
+  Auslagerungsspeicher wandern, deshalb sollte Swap verschlüsselt sein.
+- Der Index wird gebündelt geschrieben: 1 s nach der letzten Änderung, spätestens nach 5 s, sofort
+  bei `fsync` und beim Aushängen.
+- Das Laufwerk sieht nur der eigene Benutzer (kein `allow_other`). root sieht alles.
+- Beim Sperren wird erst alles gespeichert, dann die FUSE-Verbindung getrennt (fusectl `abort`).
+  Programme, die das Laufwerk noch offen halten (z. B. ein Dateimanager-Fenster), kommen danach
+  nicht mehr an Inhalte. Was sie schon gelesen haben, kann noch in ihrem Speicher liegen.
+- **Spuren außerhalb des Tresors:** Programme, die Dateien aus dem Laufwerk öffnen, können Namen
+  oder Inhalte anderswo ablegen, z. B. die Liste zuletzt benutzter Dateien
+  (`~/.local/share/recently-used.xbel`), Sicherungs- und Auslagerungsdateien von Editoren oder
+  Vorschaubilder. Vorschaubilder nach dem freedesktop-Standard (`~/.cache/thumbnails`) löscht
+  mavinator beim Sperren für alle Dateien, die über das Laufwerk sichtbar waren.
+- Symbolische und harte Links, Geräte- und Spezialdateien gibt es im Tresor nicht. Namen mit `\`
+  werden abgelehnt.
