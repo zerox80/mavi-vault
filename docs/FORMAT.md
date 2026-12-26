@@ -2,7 +2,8 @@
 
 A vault is an **ordinary folder**. Backup = copy the folder. All file names in the folder are
 ASCII (lowercase letters, digits, `.`), so it works on ext4, btrfs, NTFS, exFAT, APFS,
-via Android SAF and the iOS Files app.
+via Android SAF and the iOS Files app. It contains no links: symlinks and junctions below the vault
+folder are never followed, but reported as an error (the vault folder itself may be reached through one).
 
 ```
 <vault>/
@@ -61,6 +62,11 @@ reset, a TPM clear or on a new device.
 - Sealed object: KeyedHash, `fixedTPM|fixedParent|userWithAuth`, **without** `noDA`.
 - authValue = SHA-256("mavinator/v1/tpm-pin\0" ‖ PIN). A wrong PIN increments the TPM's
   failed-attempt counter (on this device: lockout after 32 failed attempts, −1 every 2 h).
+- This limit is only as good as the TPM's settings. If `lockoutAuth` is empty (`lockoutAuthSet` = 0),
+  anyone who can talk to the TPM, e.g. after starting the device from a USB stick, can reset the
+  counter with `TPM2_DictionaryAttackLockReset` as often as they like. The CLI (`init --tpm`,
+  `slot add-tpm`, `slots`) and the app read these settings and warn if the counter can be reset or if the
+  settings permit 100,000 or more attempts per year. They do not change the TPM.
 - `TPM2_Create` and `TPM2_Unseal` run in a salted HMAC session with parameter
   encryption in both directions. As a result, PIN and KEK cannot be read in plaintext on the bus
   between CPU and TPM chip.
@@ -72,6 +78,12 @@ with `aad = encode("mavinator/v1/index", vault_id, generation_u64_be)`.
 
 Content (JSON): `{ "generation": n, "entries": { "<path>": {"type":"dir","mtime":…} | {"type":"file","size":…,"mtime":…,"blob":"<32 hex>"} } }`
 
+- Being encrypted correctly does not make the content trustworthy: a vault can come from someone
+  else. Readers treat a generation as unreadable if a path is not normalized (empty, leading, trailing or
+  double `/`, `.`, `..`, `\`, NUL) or a `blob` is not exactly 32 lowercase hex digits.
+- Names may contain characters that are not allowed on another system. The vault still opens there, but
+  entries whose name is not a plain file name on that system are not exported and are reported
+  instead (on Windows e.g. `C:`, `a:b`, `NUL`, or a trailing dot or space).
 - Every change writes a **new** file (never overwrites). Afterwards, generations older than the
   last 3 are deleted.
 - On open, the newest generation that can be decrypted wins. An interrupted save or a half-copied
@@ -90,6 +102,8 @@ aad_i:             header ‖ i (u64 BE) ‖ last-chunk flag (u8)
   chunk boundary and replacing whole blob files are detected.
 - A changed file gets a new blob. The old one is deleted only after the new index has been
   saved.
+- Cleaning up orphaned blobs deletes only files named `blobs/<xx>/<32 hex>` that match this scheme.
+  Other files in the folder are left alone.
 
 ## What an attacker with the folder can see
 
@@ -104,6 +118,8 @@ aad_i:             header ‖ i (u64 BE) ‖ last-chunk flag (u8)
   or blob files. Tampering is detected; a rollback to an old state is not.
 - **Removed slots** remain in old backups. A leaked recovery key therefore still opens old
   copies.
+- **A short TPM PIN** is protected only by the TPM's lockout, not by a slow key derivation. See
+  "TPM 2.0 blob" for when that is not enough.
 - **Only one writer at a time.** Do not edit the vault on two devices at the same time.
 - The unlocked master key is held in the RAM of the running program. No encryption protects
   against malware on the unlocked device.

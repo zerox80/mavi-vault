@@ -79,7 +79,7 @@ impl FileReader {
 /// Dropping the writer removes the partial data.
 pub struct FileWriter {
     pub(crate) enc: Encryptor<Box<dyn StorageFile>>,
-    pub(crate) blob: String,
+    pub(crate) blob: BlobId,
     pub(crate) storage: Arc<dyn Storage>,
 }
 
@@ -107,7 +107,7 @@ impl FileWriter {
 /// Encrypted content that is stored but not yet part of the vault. Removed again if dropped
 /// without being used.
 pub struct NewBlob {
-    pub(crate) blob: Option<String>,
+    pub(crate) blob: Option<BlobId>,
     pub(crate) size: u64,
     pub(crate) storage: Arc<dyn Storage>,
 }

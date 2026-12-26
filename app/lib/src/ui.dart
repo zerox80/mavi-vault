@@ -308,6 +308,7 @@ class NewSecretFields extends StatelessWidget {
     required this.second,
     required this.isPin,
     this.autofocus = false,
+    this.warning = '',
   });
 
   final TextEditingController first;
@@ -315,11 +316,20 @@ class NewSecretFields extends StatelessWidget {
   final bool isPin;
   final bool autofocus;
 
+  /// Shown above the fields unless empty, e.g. that the TPM does not protect a short PIN.
+  final String warning;
+
   @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     final what = isPin ? 'PIN' : 'Password';
     final min = isPin ? minPinLength : minPasswordLength;
     return Column(children: [
+      if (warning.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(warning, style: TextStyle(color: scheme.error)),
+        ),
       SecretField(
         controller: first,
         label: isPin ? 'New PIN' : 'New password',

@@ -71,6 +71,18 @@ $B mount /path/Vault2 --into /mnt/x --name Files # different location or name
 
 For the TPM, the user must be in the `tss` group (`sudo usermod -aG tss $USER`, then log in again).
 
+A short PIN is safe only because the TPM blocks after several wrong attempts. On many devices, no
+password protects the reset of that lockout, so anyone holding the device can keep guessing. mavinator
+warns about this when you set a PIN and in `slots`. Either choose a long PIN or set a lockout password
+(needs `tpm2-tools`; it then waits for you to type the password):
+
+```bash
+tpm2_changeauth -c lockout file:-
+```
+
+Write this password down: without it, a lockout can only be waited out or cleared by resetting the TPM in the
+firmware setup, which also destroys the vault's TPM slot (password and recovery key keep working).
+
 ## Tests
 
 ```bash
@@ -78,7 +90,7 @@ cargo test                                               # core + CLI
 (cd app && flutter test)                                 # Dart unit tests
 (cd app && flutter test integration_test -d linux \
    --dart-define=WORK_DIR=/tmp/mavinator-it)             # full app run incl. the drive, screenshots in WORK_DIR/shots
-sg tss -c "cargo test -p mavinator-tpm -- --ignored seal_unseal_roundtrip foreign_blob_is_wrong_device"
+sg tss -c "cargo test -p mavinator-tpm -- --ignored seal_unseal_roundtrip foreign_blob_is_wrong_device lockout_settings_are_readable"
 ```
 
 `wrong_pin_is_reported` uses up one failed attempt of the TPM's dictionary-attack protection and

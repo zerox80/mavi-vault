@@ -83,6 +83,16 @@ pub fn import(v: &mut Vault, sources: &[PathBuf], dest_dir: &str, mut progress: 
     Ok(r)
 }
 
+/// Appends the vault path `rel` to the local folder `dir`. Every part is checked, so the result
+/// always lies inside `dir`.
+pub fn local_target(dir: &Path, rel: &str) -> Result<PathBuf> {
+    let mut p = dir.to_path_buf();
+    for c in rel.split('/') {
+        p.push(paths::local_name(c)?);
+    }
+    Ok(p)
+}
+
 /// Decrypts one vault file to `target` (via a temporary file next to it, so a failure never
 /// leaves a half-written file behind).
 pub fn export_file(v: &Vault, vpath: &str, target: &Path, overwrite: bool) -> Result<u64> {
@@ -123,7 +133,7 @@ pub fn export_into(
 ) -> Result<TransferReport> {
     let path = paths::normalize(path)?;
     let name = path.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or(root_name);
-    let target = out_dir.join(name);
+    let target = local_target(out_dir, name)?;
     let mut r = TransferReport::default();
     match v.stat(&path)?.ok_or_else(|| Error::NotFound(path.clone()))? {
         Entry::File { .. } => {
@@ -142,7 +152,13 @@ pub fn export_into(
                 .collect();
             for (p, is_dir) in items {
                 let rel = &p[prefix.len()..];
-                let dst = rel.split('/').fold(target.clone(), |acc, c| acc.join(c));
+                let dst = match local_target(&target, rel) {
+                    Ok(dst) => dst,
+                    Err(e) => {
+                        r.errors.push(format!("{p}: {e}"));
+                        continue;
+                    }
+                };
                 if is_dir {
                     if let Err(e) = fs::create_dir_all(&dst) {
                         r.errors.push(format!("{}: {e}", dst.display()));

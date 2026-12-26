@@ -295,6 +295,9 @@ enum SlotType { recovery, password, tpm, otherHardware }
 class TpmStatus {
   final bool present;
   final bool usable;
+
+  /// Not usable: the reason. Usable: a warning if this TPM does not protect a short PIN,
+  /// otherwise empty.
   final String message;
 
   const TpmStatus({

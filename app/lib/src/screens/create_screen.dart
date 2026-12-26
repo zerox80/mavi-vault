@@ -170,7 +170,8 @@ class _CreateScreenState extends State<CreateScreen> {
                     title: const Text('Require PIN (recommended)'),
                     subtitle: const Text('Without a PIN, the vault opens on this device for anyone who uses it.'),
                   ),
-                  if (_tpmPin) NewSecretFields(first: _pin1, second: _pin2, isPin: true),
+                  if (_tpmPin)
+                    NewSecretFields(first: _pin1, second: _pin2, isPin: true, warning: _tpm?.message ?? ''),
                 ],
                 const SizedBox(height: 20),
                 Card(

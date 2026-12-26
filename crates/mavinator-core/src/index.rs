@@ -8,8 +8,10 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::blob::{self, BlobId};
 use crate::crypto::{self, KEY_LEN, encode_parts};
 use crate::error::{Error, Result};
+use crate::paths;
 use crate::storage::Storage;
 
 const DIR: &str = "index";
@@ -22,7 +24,12 @@ const KEEP: u64 = 3;
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Entry {
     Dir { mtime: u64 },
-    File { size: u64, mtime: u64, blob: String },
+    File {
+        size: u64,
+        mtime: u64,
+        #[serde(with = "blob::id_hex")]
+        blob: BlobId,
+    },
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -85,6 +92,11 @@ impl Index {
         if index.generation != g {
             return Err(Error::corrupt("index generation"));
         }
+        // Decrypting proves that the author knew the key, not that they meant well: a vault
+        // received from someone else can contain any path.
+        if index.entries.keys().any(|p| p.is_empty() || paths::normalize(p).ok().as_ref() != Some(p)) {
+            return Err(Error::corrupt("index path"));
+        }
         Ok(index)
     }
 
@@ -116,3 +128,65 @@ impl Index {
 }
 
 use std::io::Write as _;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::FsStorage;
+
+    const KEY: [u8; KEY_LEN] = [7; KEY_LEN];
+    const BLOB: &str = "3fa90000000000000000000000000001";
+
+    /// Stores an index with a single file, correctly encrypted but with content of our choice.
+    fn store(s: &dyn Storage, generation: u64, path: &str, blob: &str) {
+        let json = serde_json::json!({
+            "generation": generation,
+            "entries": { path: { "type": "file", "size": 1, "mtime": 2, "blob": blob } },
+        });
+        let mut data = [&MAGIC[..], &[VERSION]].concat();
+        data.extend(crypto::seal(&KEY, &aad(b"id", generation), json.to_string().as_bytes()).unwrap());
+        s.replace(&file_name(generation), &data).unwrap();
+    }
+
+    #[test]
+    fn rejects_entries_that_no_vault_writes() {
+        let bad = [
+            ("../a", BLOB),
+            ("a/../b", BLOB),
+            ("/a", BLOB),
+            ("a//b", BLOB),
+            ("a\\b", BLOB),
+            ("", BLOB),
+            ("a", ""),
+            ("a", "é"),
+            ("a", "../../../vault.json"),
+            ("a", "D:Backup/vault.json"),
+            ("a", "3FA90000000000000000000000000001"),
+        ];
+        for (path, blob) in bad {
+            let dir = tempfile::tempdir().unwrap();
+            let s = FsStorage::new(dir.path());
+            store(&s, 1, path, blob);
+            assert!(Index::load(&s, &KEY, b"id").is_err(), "{path:?} {blob:?}");
+            // An older, valid generation is still used, and the bad one is reported.
+            store(&s, 2, "good", BLOB);
+            store(&s, 3, path, blob);
+            let l = Index::load(&s, &KEY, b"id").unwrap();
+            assert_eq!((l.index.generation, l.skipped), (2, vec![3]));
+        }
+    }
+
+    #[test]
+    fn text_format_is_unchanged() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = FsStorage::new(dir.path());
+        // A colon is a normal character on Linux; such vaults must stay readable everywhere.
+        store(&s, 1, "docs/12:30.txt", BLOB);
+        let index = Index::load(&s, &KEY, b"id").unwrap().index;
+        let json = serde_json::to_string(&index).unwrap();
+        assert_eq!(
+            json,
+            format!(r#"{{"generation":1,"entries":{{"docs/12:30.txt":{{"type":"file","size":1,"mtime":2,"blob":"{BLOB}"}}}}}}"#)
+        );
+    }
+}
