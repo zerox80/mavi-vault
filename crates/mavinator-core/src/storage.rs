@@ -6,6 +6,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
+use crate::paths;
+
 /// A file being written. It only becomes durable after [`StorageFile::commit`];
 /// dropping it without committing removes the partial file.
 pub trait StorageFile: Write + Send {
@@ -52,13 +54,23 @@ impl FsStorage {
         &self.root
     }
 
+    /// Local path of `rel`. Accepts only plain names, and no links (symlinks, junctions) below the
+    /// vault folder: a vault contains none, but someone who prepared the folder, e.g. on a USB
+    /// drive, could use them to make us read, write or delete files somewhere else. The vault
+    /// folder itself may be a link, since the user chose it.
     fn path(&self, rel: &str) -> io::Result<PathBuf> {
         let mut p = self.root.clone();
         for c in rel.split('/').filter(|c| !c.is_empty()) {
-            if c == "." || c == ".." || c.contains('\\') {
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid storage path"));
-            }
+            let c = paths::local_name(c).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid storage path"))?;
             p.push(c);
+            match fs::symlink_metadata(&p) {
+                Ok(m) if m.file_type().is_symlink() => {
+                    let msg = format!("{} is a link, which does not belong in a vault folder", p.display());
+                    return Err(io::Error::new(io::ErrorKind::InvalidInput, msg));
+                }
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
         }
         Ok(p)
     }
@@ -206,5 +218,67 @@ impl Storage for FsStorage {
         }
         names.sort();
         Ok(names)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Links `link` to the folder `target`. On Windows as a junction, which needs no privileges.
+    fn link_dir(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        {
+            let out = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(link).arg(target).output().unwrap();
+            assert!(out.status.success(), "{out:?}");
+        }
+    }
+
+    #[test]
+    fn stays_inside_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vault");
+        fs::create_dir(&root).unwrap();
+        fs::write(dir.path().join("secret"), b"x").unwrap();
+        let s = FsStorage::new(&root);
+        for bad in ["../secret", "a/../../secret", "./a"] {
+            assert_eq!(s.read(bad).unwrap_err().kind(), io::ErrorKind::InvalidInput, "{bad:?}");
+            assert_eq!(s.remove(bad).unwrap_err().kind(), io::ErrorKind::InvalidInput, "{bad:?}");
+        }
+        #[cfg(windows)]
+        for bad in ["blobs/D:/D:Backup", "C:", "a\\b", "vault.json:stream"] {
+            assert_eq!(s.path(bad).unwrap_err().kind(), io::ErrorKind::InvalidInput, "{bad:?}");
+        }
+        s.replace("a/b", b"1").unwrap();
+        assert_eq!(s.read("a/b").unwrap(), b"1");
+        assert_eq!(s.list("missing").unwrap(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn does_not_follow_links_out_of_the_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, outside) = (dir.path().join("vault"), dir.path().join("outside"));
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("f"), b"keep").unwrap();
+        link_dir(&outside, &root.join("blobs"));
+
+        let s = FsStorage::new(&root);
+        assert!(s.list("blobs").is_err());
+        assert!(s.read("blobs/f").is_err());
+        assert!(s.open("blobs/f").is_err());
+        assert!(s.open_random("blobs/f").is_err());
+        assert!(s.create("blobs/new").is_err());
+        assert!(s.replace("blobs/f", b"changed").is_err());
+        assert!(s.remove("blobs/f").is_err());
+        assert_eq!(fs::read(outside.join("f")).unwrap(), b"keep");
+        assert_eq!(fs::read_dir(&outside).unwrap().count(), 1);
+
+        // The vault folder itself may be reached through a link.
+        s.replace("vault.json", b"1").unwrap();
+        link_dir(&root, &dir.path().join("link"));
+        assert_eq!(FsStorage::new(dir.path().join("link")).read("vault.json").unwrap(), b"1");
     }
 }

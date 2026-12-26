@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use mavinator_core::{
     Argon2Params, Error, FsStorage, RecoveryKey, SealError, Sealer, SlotKind, Storage, Unlock, Vault,
-    crypto::{self, Key},
+    crypto::{self, Key}, transfer,
 };
 use zeroize::Zeroizing;
 
@@ -154,7 +154,7 @@ fn tampering_is_detected() {
     v.write_file("b", &mut data(150_000, 2).as_slice(), None).unwrap();
     v.commit().unwrap();
     let blob_of = |v: &Vault, p: &str| match v.stat(p).unwrap().unwrap() {
-        mavinator_core::Entry::File { blob, .. } => dir.path().join("blobs").join(&blob[..2]).join(blob),
+        mavinator_core::Entry::File { blob, .. } => dir.path().join("blobs").join(hex::encode(&blob[..1])).join(hex::encode(blob)),
         _ => unreachable!(),
     };
     let (pa, pb) = (blob_of(&v, "a"), blob_of(&v, "b"));
@@ -242,6 +242,65 @@ fn folders_remove_rename_and_garbage() {
     assert_eq!(all, vec!["docs", "docs-x", "empty", "empty/deep"]);
     let blob_files = walkdir_count(&dir.path().join("blobs"));
     assert_eq!(blob_files, 1, "only docs-x's content should remain on disk");
+}
+
+#[test]
+fn garbage_collection_leaves_foreign_files_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut v, _rk) = Vault::create(storage(&dir)).unwrap();
+    v.write_file("a", &mut &b"1"[..], None).unwrap();
+    v.commit().unwrap();
+    let blobs = dir.path().join("blobs");
+    let put = |shard: &str, name: &str| {
+        fs::create_dir_all(blobs.join(shard)).unwrap();
+        fs::write(blobs.join(shard).join(name), b"x").unwrap();
+        blobs.join(shard).join(name)
+    };
+    let orphan = put("ab", "ab000000000000000000000000000001");
+    let foreign = [
+        put("ab", "notes.txt"),
+        put("ab", "cd000000000000000000000000000001"), // wrong subfolder
+        put("ab", "ab00000000000000000000000000000g"),
+        put(".Trash-1000", "ab000000000000000000000000000001"),
+        put("photos", "holiday.jpg"),
+    ];
+    fs::write(blobs.join("readme"), b"x").unwrap();
+
+    assert_eq!(v.verify(|_| {}).unwrap().orphan_blobs, ["blobs/ab/ab000000000000000000000000000001"]);
+    assert_eq!(v.collect_garbage().unwrap(), 1);
+    assert!(!orphan.exists());
+    for f in foreign {
+        assert!(f.exists(), "{}", f.display());
+    }
+    assert_eq!(read(&v, "a").unwrap(), b"1");
+}
+
+#[test]
+fn export_stays_inside_the_target_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut v, _rk) = Vault::create(storage(&dir)).unwrap();
+    // Legal names on Linux, so a vault can contain them. On Windows, `C:…` leaves the target
+    // folder, and `ok.txt:x` would write to a hidden stream of `ok.txt`.
+    let odd = ["d/C:mavinator-test-evil.txt", "d/C:/mavinator-test-evil.txt", "d/ok.txt:x"];
+    for p in odd.into_iter().chain(["d/ok.txt", "C:mavinator-test-evil.txt"]) {
+        v.write_file(p, &mut p.as_bytes(), None).unwrap();
+    }
+    let out = tempfile::tempdir().unwrap();
+    let export = |path: &str, root_name: &str| transfer::export_into(&v, path, out.path(), root_name, false, |_, _| {});
+
+    let r = export("d", "vault").unwrap();
+    assert_eq!(fs::read(out.path().join("d").join("ok.txt")).unwrap(), b"d/ok.txt");
+    if cfg!(windows) {
+        assert_eq!(r.files, 1);
+        // The folder `d/C:` is reported as well.
+        assert_eq!(r.errors.len(), 4, "{:?}", r.errors);
+        assert!(matches!(export("C:mavinator-test-evil.txt", "vault"), Err(Error::InvalidPath(_))));
+        assert_eq!(walkdir_count(out.path()), 1);
+        assert!(!std::path::Path::new("C:mavinator-test-evil.txt").exists());
+    } else {
+        assert_eq!((r.files, r.errors.len()), (4, 0), "{:?}", r.errors);
+    }
+    assert!(matches!(export("", ".."), Err(Error::InvalidPath(_))));
 }
 
 fn walkdir_count(p: &std::path::Path) -> usize {

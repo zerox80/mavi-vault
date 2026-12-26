@@ -66,7 +66,7 @@ pub struct Vault {
     index: Index,
     skipped_generations: Vec<u64>,
     dirty: bool,
-    pending_delete: Vec<String>,
+    pending_delete: Vec<BlobId>,
 }
 
 fn now() -> u64 {
@@ -374,9 +374,8 @@ impl Vault {
     /// Starts writing new file content; see [`FileWriter`].
     pub fn new_writer(&self) -> Result<FileWriter> {
         let id: BlobId = crypto::random()?;
-        let blob = hex::encode(id);
-        let f = self.storage.create(&blob::storage_path(&blob))?;
-        Ok(FileWriter { enc: blob::Encryptor::new(&self.blob_key, &id, f)?, blob, storage: self.storage.clone() })
+        let f = self.storage.create(&blob::storage_path(&id))?;
+        Ok(FileWriter { enc: blob::Encryptor::new(&self.blob_key, &id, f)?, blob: id, storage: self.storage.clone() })
     }
 
     /// Makes finished content the file at `path` (replacing an existing file).
@@ -411,15 +410,13 @@ impl Vault {
         }
     }
 
-    fn file_blob(&self, p: &str) -> Result<(u64, BlobId, &str)> {
-        let (size, blob_hex) = match self.index.entries.get(p) {
-            Some(Entry::File { size, blob, .. }) => (*size, blob.as_str()),
-            Some(Entry::Dir { .. }) => return Err(Error::IsDir(p.to_owned())),
-            None if p.is_empty() => return Err(Error::IsDir(p.to_owned())),
-            None => return Err(Error::NotFound(p.to_owned())),
-        };
-        let id: BlobId = hex::decode(blob_hex).ok().and_then(|v| v.try_into().ok()).ok_or_else(|| Error::corrupt("blob id"))?;
-        Ok((size, id, blob_hex))
+    fn file_blob(&self, p: &str) -> Result<(u64, BlobId)> {
+        match self.index.entries.get(p) {
+            Some(Entry::File { size, blob, .. }) => Ok((*size, *blob)),
+            Some(Entry::Dir { .. }) => Err(Error::IsDir(p.to_owned())),
+            None if p.is_empty() => Err(Error::IsDir(p.to_owned())),
+            None => Err(Error::NotFound(p.to_owned())),
+        }
     }
 
     fn missing_blob(p: &str) -> impl Fn(io::Error) -> Error + '_ {
@@ -432,8 +429,8 @@ impl Vault {
     /// Decrypts the file at `path` into `dst`. Returns the size.
     pub fn read_file(&self, path: &str, dst: &mut dyn Write) -> Result<u64> {
         let p = paths::normalize(path)?;
-        let (size, id, blob_hex) = self.file_blob(&p)?;
-        let (mut src, len) = self.storage.open(&blob::storage_path(blob_hex)).map_err(Self::missing_blob(&p))?;
+        let (size, id) = self.file_blob(&p)?;
+        let (mut src, len) = self.storage.open(&blob::storage_path(&id)).map_err(Self::missing_blob(&p))?;
         let n = blob::decrypt(&self.blob_key, &id, &mut src, len, dst)?;
         if n != size {
             return Err(Error::corrupt(format!("size of {p} does not match the index")));
@@ -444,8 +441,8 @@ impl Vault {
     /// Opens the file at `path` for reads at arbitrary positions; see [`FileReader`].
     pub fn open_reader(&self, path: &str) -> Result<FileReader> {
         let p = paths::normalize(path)?;
-        let (size, id, blob_hex) = self.file_blob(&p)?;
-        let src = self.storage.open_random(&blob::storage_path(blob_hex)).map_err(Self::missing_blob(&p))?;
+        let (size, id) = self.file_blob(&p)?;
+        let src = self.storage.open_random(&blob::storage_path(&id)).map_err(Self::missing_blob(&p))?;
         FileReader::open(src, self.blob_key.clone(), id, size)
     }
 
@@ -518,25 +515,31 @@ impl Vault {
         Ok(())
     }
 
-    fn referenced_blobs(&self) -> std::collections::HashSet<&str> {
+    fn referenced_blobs(&self) -> std::collections::HashSet<BlobId> {
         self.index
             .entries
             .values()
             .filter_map(|e| match e {
-                Entry::File { blob, .. } => Some(blob.as_str()),
+                Entry::File { blob, .. } => Some(*blob),
                 Entry::Dir { .. } => None,
             })
-            .chain(self.pending_delete.iter().map(String::as_str))
+            .chain(self.pending_delete.iter().copied())
             .collect()
     }
 
+    /// Data blocks that no file refers to. Garbage collection deletes them, so only files count
+    /// that this program could have stored itself; anything else in there is left alone.
     fn orphan_blobs(&self) -> Result<Vec<String>> {
         let referenced = self.referenced_blobs();
         let mut orphans = Vec::new();
         for shard in self.storage.list("blobs")? {
+            if shard.len() != 2 || !shard.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+                continue;
+            }
             for name in self.storage.list(&format!("blobs/{shard}"))? {
-                if !referenced.contains(name.as_str()) {
-                    orphans.push(format!("blobs/{shard}/{name}"));
+                let Ok(id) = blob::parse_id(&name) else { continue };
+                if name.starts_with(&shard) && !referenced.contains(&id) {
+                    orphans.push(blob::storage_path(&id));
                 }
             }
         }

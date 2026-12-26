@@ -178,6 +178,8 @@ pub struct VaultInfo {
 pub struct TpmStatus {
     pub present: bool,
     pub usable: bool,
+    /// Not usable: the reason. Usable: a warning if this TPM does not protect a short PIN,
+    /// otherwise empty.
     pub message: String,
 }
 
@@ -352,7 +354,7 @@ pub fn tpm_status() -> TpmStatus {
         return TpmStatus { present: false, usable: false, message: "No TPM 2.0 found.".into() };
     }
     match Tpm2::open() {
-        Ok(_) => TpmStatus { present: true, usable: true, message: "TPM 2.0 ready.".into() },
+        Ok(t) => TpmStatus { present: true, usable: true, message: t.pin_warning().unwrap_or_default() },
         Err(e) => TpmStatus { present: true, usable: false, message: e.to_string() },
     }
 }
@@ -573,9 +575,8 @@ impl OpenVault {
         // One subfolder per file, so that files with the same name do not overwrite each other.
         let sub: [u8; 4] = mavinator_core::crypto::random().map_err(BridgeError::from)?;
         let sub = dir.join(sub.iter().map(|b| format!("{b:02x}")).collect::<String>());
+        let target = transfer::local_target(&sub, path.rsplit('/').next().unwrap_or(&path))?;
         fs::create_dir_all(&sub)?;
-        let name = path.rsplit('/').next().unwrap_or("file").to_owned();
-        let target = sub.join(&name);
         self.with(|v| transfer::export_file(v, &path, &target, true))?;
         Ok(target.to_string_lossy().into_owned())
     }

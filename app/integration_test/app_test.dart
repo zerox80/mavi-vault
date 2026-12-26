@@ -35,7 +35,7 @@ class FakeHost extends Host {
   Future<void> open(String path) async => opened.add(path);
 
   @override
-  Future<TpmStatus> tpm() async => const TpmStatus(present: true, usable: true, message: 'TPM 2.0 ready.');
+  Future<TpmStatus> tpm() async => const TpmStatus(present: true, usable: true, message: '');
 
   @override
   Future<String> driveBase() async => '$workDir/mnt';

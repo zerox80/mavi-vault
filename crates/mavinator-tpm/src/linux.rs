@@ -5,7 +5,7 @@ use mavinator_core::{SealError, Sealer, crypto::Key};
 use tss_esapi::{
     Context, TctiNameConf, WrapperErrorKind,
     attributes::{ObjectAttributesBuilder, SessionAttributesBuilder},
-    constants::{SessionType, response_code::Tss2ResponseCodeKind},
+    constants::{PropertyTag, SessionType, response_code::Tss2ResponseCodeKind},
     handles::{KeyHandle, ObjectHandle, SessionHandle},
     interface_types::{
         algorithm::{HashingAlgorithm, PublicAlgorithm},
@@ -22,7 +22,7 @@ use tss_esapi::{
 };
 use zeroize::Zeroizing;
 
-use crate::{BACKEND, blob, pin_auth_value};
+use crate::{BACKEND, Lockout, blob, pin_auth_value};
 
 const DEVICE: &str = "/dev/tpmrm0";
 
@@ -150,6 +150,19 @@ impl Tpm2 {
         })
     }
 
+    /// Reads the settings of the dictionary-attack protection. Needs no authorization.
+    pub fn lockout(&self) -> Result<Lockout, SealError> {
+        let mut ctx = self.context()?;
+        let mut get = |tag| {
+            ctx.get_tpm_property(tag).map_err(other)?.ok_or_else(|| other("the TPM does not report its lockout settings"))
+        };
+        Ok(Lockout::from_properties(
+            get(PropertyTag::Permanent)?,
+            get(PropertyTag::MaxAuthFail)?,
+            get(PropertyTag::LockoutInterval)?,
+        ))
+    }
+
     fn seal_with(ctx: &mut Context, primary: KeyHandle, secret: &[u8; 32], pin: Option<&[u8]>) -> tss_esapi::Result<Vec<u8>> {
         let auth = pin.map(auth_from_pin).transpose()?;
         let data = SensitiveData::try_from(&secret[..])?;
@@ -243,6 +256,14 @@ mod tests {
             let sealed = tpm.seal(&secret, pin).unwrap();
             assert_eq!(*tpm.unseal(&sealed, pin).unwrap(), secret);
         }
+    }
+
+    #[test]
+    #[ignore = "needs a real TPM"]
+    fn lockout_settings_are_readable() {
+        let l = Tpm2::open().unwrap().lockout().unwrap();
+        println!("{l:?}: {:?}", l.warning());
+        assert!(l.max_tries > 0);
     }
 
     #[test]

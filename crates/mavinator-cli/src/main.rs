@@ -17,7 +17,7 @@ use zeroize::Zeroizing;
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
 
 /// Minimum lengths. The password also protects backups against offline attacks; the PIN is
-/// protected by the TPM against guessing and may therefore be shorter.
+/// protected by the TPM against guessing and may therefore be shorter (see [`warn_weak_tpm`]).
 const MIN_PASSWORD: usize = 10;
 const MIN_PIN: usize = 6;
 
@@ -317,13 +317,24 @@ fn open(dir: &Path, method: Method) -> Res<Vault> {
 
 // ---- Commands ---------------------------------------------------------------------------------
 
+/// Says so if the TPM does not limit guessing of the PIN. Call before the PIN is entered, so
+/// that a longer one can still be chosen.
+fn warn_weak_tpm(tpm: &Tpm2) {
+    if let Some(w) = tpm.pin_warning() {
+        eprintln!("Warning: {w}");
+    }
+}
+
 fn cmd_init(dir: &Path, tpm: bool, no_pin: bool, no_password: bool) -> Res<()> {
     if dir.exists() && fs::read_dir(dir)?.next().is_some() {
         return Err(format!("{} is not empty", dir.display()).into());
     }
     if tpm {
         // Fail early, before anything is created.
-        Tpm2::open()?;
+        let t = Tpm2::open()?;
+        if !no_pin {
+            warn_weak_tpm(&t);
+        }
     }
     // All input first, then create: a typo does not leave a half-created vault behind.
     let password = if no_password { None } else { Some(new_secret("New password", "password", MIN_PASSWORD)?) };
@@ -356,6 +367,9 @@ fn cmd_init(dir: &Path, tpm: bool, no_pin: bool, no_password: bool) -> Res<()> {
 
 fn add_tpm_slot(v: &mut Vault, no_pin: bool, label: Option<String>) -> Res<()> {
     let tpm = Tpm2::open()?;
+    if !no_pin {
+        warn_weak_tpm(&tpm);
+    }
     let pin = if no_pin { None } else { Some(new_secret("New TPM PIN", "TPM PIN", MIN_PIN)?) };
     let label = label.unwrap_or_else(hostname);
     let id = v.add_hardware_slot(&tpm, pin.as_ref().map(|p| p.as_bytes()), &label)?;
@@ -444,6 +458,7 @@ fn cmd_get(v: &Vault, path: &str, out: &Path, force: bool) -> Res<()> {
 fn cmd_slots(dir: &Path) -> Res<()> {
     let header = Vault::read_header(&*storage_for(dir))?;
     let tpm = if Tpm2::is_present() { Tpm2::open().ok() } else { None };
+    let mut own_pin = false;
     println!("Vault {}  (created {} UTC)", header.vault_id, format_time(header.created));
     for s in &header.slots {
         let detail = match &s.kind {
@@ -452,7 +467,10 @@ fn cmd_slots(dir: &Path) -> Res<()> {
             SlotKind::Hardware { backend, pin, sealed } => {
                 let own = match (backend.as_str(), &tpm) {
                     (b, Some(t)) if b == TPM => match t.is_own(sealed) {
-                        Some(true) => ", this device",
+                        Some(true) => {
+                            own_pin |= *pin;
+                            ", this device"
+                        }
                         Some(false) => ", other device",
                         None => "",
                     },
@@ -462,6 +480,9 @@ fn cmd_slots(dir: &Path) -> Res<()> {
             }
         };
         println!("  {}  {:<28} {}  [{}]", s.id, detail, format_time(s.created), s.label);
+    }
+    if let (true, Some(t)) = (own_pin, &tpm) {
+        warn_weak_tpm(t);
     }
     Ok(())
 }

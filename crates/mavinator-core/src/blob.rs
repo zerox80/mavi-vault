@@ -23,8 +23,32 @@ const FULL_CHUNK_CT: usize = NONCE_LEN + CHUNK + TAG_LEN;
 
 pub type BlobId = [u8; 16];
 
-pub fn storage_path(id: &str) -> String {
-    format!("blobs/{}/{}", &id[..2], id)
+/// Takes the id, not its text form: whatever ends up here can only ever name a data block.
+pub fn storage_path(id: &BlobId) -> String {
+    let id = hex::encode(id);
+    format!("blobs/{}/{id}", &id[..2])
+}
+
+/// Reads an id in its text form: exactly 32 lowercase hex digits.
+pub fn parse_id(s: &str) -> Result<BlobId> {
+    let id = hex::decode(s).ok().and_then(|v| BlobId::try_from(v).ok());
+    // The comparison rules out capitals, which `hex::decode` accepts too.
+    id.filter(|id| hex::encode(id) == s).ok_or_else(|| Error::corrupt("blob id"))
+}
+
+/// The id as text in the index.
+pub mod id_hex {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    use super::BlobId;
+
+    pub fn serialize<S: Serializer>(id: &BlobId, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&hex::encode(id))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<BlobId, D::Error> {
+        super::parse_id(&String::deserialize(d)?).map_err(serde::de::Error::custom)
+    }
 }
 
 fn header(id: &BlobId) -> [u8; HEADER_LEN] {
@@ -219,6 +243,17 @@ pub fn decrypt(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ids_have_exactly_one_text_form() {
+        let text = "3fa90000000000000000000000000001";
+        let id = parse_id(text).unwrap();
+        assert_eq!(storage_path(&id), format!("blobs/3f/{text}"));
+        let capitals = text.to_uppercase();
+        for bad in ["", "3f", "../../vault.json", "D:Backup/vault.json", &capitals, &text[1..], &format!("{text}00"), &format!("{}/", &text[1..])] {
+            assert!(parse_id(bad).is_err(), "{bad:?}");
+        }
+    }
 
     fn roundtrip(len: usize) {
         let key = [7u8; 32];

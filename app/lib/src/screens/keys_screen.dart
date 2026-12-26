@@ -145,7 +145,8 @@ class _KeysScreenState extends State<KeysScreen> {
                   onChanged: (v) => setLocal(() => withPin = v),
                   title: const Text('Require PIN (recommended)'),
                 ),
-                if (withPin) NewSecretFields(first: a, second: b, isPin: true, autofocus: true),
+                if (withPin)
+                  NewSecretFields(first: a, second: b, isPin: true, autofocus: true, warning: _tpm?.message ?? ''),
               ]),
             ),
           ),
@@ -254,7 +255,7 @@ class _KeysScreenState extends State<KeysScreen> {
                             label: const Text('New recovery key'),
                           ),
                         ]),
-                        if (_tpm != null && !tpmUsable)
+                        if (_tpm != null && _tpm!.message.isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(top: 12, left: 4),
                             child: Text('TPM: ${_tpm!.message}', style: t.bodySmall),
