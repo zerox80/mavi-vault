@@ -2,7 +2,7 @@
 //! the app. Mobile platforms that hand out content URIs instead of paths use [`Vault`] directly.
 
 use std::fs::{self, File};
-use std::io::BufWriter;
+use std::io::{self, BufWriter};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -106,8 +106,15 @@ pub fn export_file(v: &Vault, vpath: &str, target: &Path, overwrite: bool) -> Re
     }
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let tmp = target.with_file_name(format!(".{name}.mavinator-part"));
+    // Left over from an interrupted export, or a link that someone put there to receive the
+    // plaintext. Removing it does not touch the link's target, and `create_new` below fails if it
+    // is back again.
+    match fs::remove_file(&tmp) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {}
+    }
+    let mut w = BufWriter::new(File::create_new(&tmp)?);
     let res = (|| -> Result<u64> {
-        let mut w = BufWriter::new(File::create(&tmp)?);
         let n = v.read_file(vpath, &mut w)?;
         let f = w.into_inner().map_err(|e| e.into_error())?;
         let _ = f.set_modified(UNIX_EPOCH + Duration::from_secs(mtime));
