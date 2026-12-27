@@ -16,6 +16,9 @@ mavinator-tpm.workspace = true
 mavinator-mount.workspace = true
 zeroize.workspace = true
 
+[dev-dependencies]
+tempfile.workspace = true
+
 # Vaults on USB drives: Android document access through the Java side (src/saf.rs).
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"

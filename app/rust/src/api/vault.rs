@@ -15,41 +15,13 @@ use mavinator_mount::{Drive, SharedVault};
 use mavinator_tpm::{Tpm2, BACKEND as TPM};
 use zeroize::Zeroizing;
 
+use crate::workdir::{self, WorkDir};
+
 #[frb(init)]
 pub fn init_app() {
     flutter_rust_bridge::setup_default_user_utils();
-    remove_stale_temp_dirs();
+    workdir::delete_abandoned();
     mavinator_mount::cleanup_stale_mounts();
-}
-
-/// Base folder for decrypted working copies (in RAM on Linux).
-fn temp_base() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
-}
-
-/// Deletes working folders of app runs that no longer exist (crash, kill), so that no decrypted
-/// copies are left behind. Folder name: `mavinator-<pid>-<random>`.
-fn remove_stale_temp_dirs() {
-    let Ok(rd) = fs::read_dir(temp_base()) else { return };
-    for e in rd.flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        let Some(pid) = name.strip_prefix("mavinator-").and_then(|r| r.split('-').next()).and_then(|p| p.parse::<u32>().ok())
-        else {
-            continue;
-        };
-        if pid != std::process::id() && !process_alive(pid) {
-            let _ = fs::remove_dir_all(e.path());
-        }
-    }
-}
-
-fn process_alive(pid: u32) -> bool {
-    if cfg!(target_os = "linux") {
-        Path::new("/proc").join(pid.to_string()).exists()
-    } else {
-        // Without a reliable check, better not to delete anything.
-        true
-    }
 }
 
 // ---- Types for Dart ---------------------------------------------------------------------------
@@ -385,7 +357,7 @@ pub struct OpenVault {
     /// Shared with the drive.
     inner: SharedVault,
     recovery_words: Mutex<Option<Vec<String>>>,
-    temp_dir: Mutex<Option<PathBuf>>,
+    work_dir: Mutex<Option<WorkDir>>,
     drive: Mutex<Option<Drive>>,
 }
 
@@ -395,7 +367,7 @@ impl OpenVault {
             path,
             inner: Arc::new(Mutex::new(Some(vault))),
             recovery_words: Mutex::new(recovery.map(|rk| rk.words().to_vec())),
-            temp_dir: Mutex::new(None),
+            work_dir: Mutex::new(None),
             drive: Mutex::new(None),
         }
     }
@@ -556,25 +528,13 @@ impl OpenVault {
     /// Decrypts a file for viewing into a private working folder (on Linux in the RAM file
     /// system `$XDG_RUNTIME_DIR`). Deleted when the vault is locked. Returns the path.
     pub fn open_temp(&self, path: String) -> Res<String> {
-        let dir = {
-            let mut g = self.temp_dir.lock().map_err(|_| BridgeError::new(ErrorKind::Other, "internal error"))?;
+        let sub = {
+            let mut g = self.work_dir.lock().map_err(|_| BridgeError::new(ErrorKind::Other, "internal error"))?;
             if g.is_none() {
-                let rnd: [u8; 8] = mavinator_core::crypto::random().map_err(BridgeError::from)?;
-                let hex: String = rnd.iter().map(|b| format!("{b:02x}")).collect();
-                let d = temp_base().join(format!("mavinator-{}-{hex}", std::process::id()));
-                fs::create_dir_all(&d)?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    fs::set_permissions(&d, fs::Permissions::from_mode(0o700))?;
-                }
-                *g = Some(d);
+                *g = Some(WorkDir::create()?);
             }
-            g.clone().expect("set above")
+            g.as_ref().expect("set above").new_subfolder()?
         };
-        // One subfolder per file, so that files with the same name do not overwrite each other.
-        let sub: [u8; 4] = mavinator_core::crypto::random().map_err(BridgeError::from)?;
-        let sub = dir.join(sub.iter().map(|b| format!("{b:02x}")).collect::<String>());
         let target = transfer::local_target(&sub, path.rsplit('/').next().unwrap_or(&path))?;
         fs::create_dir_all(&sub)?;
         self.with(|v| transfer::export_file(v, &path, &target, true))?;
@@ -697,10 +657,8 @@ impl OpenVault {
         if let Ok(mut g) = self.inner.lock() {
             *g = None;
         }
-        if let Ok(mut t) = self.temp_dir.lock() {
-            if let Some(d) = t.take() {
-                let _ = fs::remove_dir_all(d);
-            }
+        if let Some(d) = self.work_dir.lock().ok().and_then(|mut d| d.take()) {
+            d.delete();
         }
     }
 

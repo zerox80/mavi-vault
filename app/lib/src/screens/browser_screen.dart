@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 
 import '../host.dart';
+import '../names.dart';
 import '../registry.dart';
 import '../rust/api/vault.dart';
 import '../ui.dart';
@@ -103,10 +104,23 @@ class _BrowserScreenState extends State<BrowserScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final nav = Navigator.of(context);
     await vault.lock();
+    // Windows does not delete files that another program has open.
+    final left = {
+      for (final c in _copies)
+        if (File(c.file).existsSync()) visibleName(c.vaultPath.split('/').last),
+    };
     nav.popUntil((r) => r.isFirst);
     messenger.showSnackBar(SnackBar(
       content: Text(auto ? '"${widget.name}" was locked after inactivity.' : '"${widget.name}" is locked.'),
     ));
+    if (left.isEmpty || !nav.mounted) return;
+    await showErrorDialog(
+      nav.context,
+      'The vault is locked, but another program still has decrypted copies open:\n\n${left.join('\n')}\n\n'
+      'Close them. mavinator then deletes the copies, or does so the next time it starts. '
+      'Changes you make there now are not saved to the vault.',
+      title: 'Decrypted copies still open',
+    );
   }
 
   // ---- Drive ---------------------------------------------------------------------------------
@@ -252,7 +266,18 @@ class _BrowserScreenState extends State<BrowserScreen> {
   // ---- Actions -------------------------------------------------------------------------------
 
   Future<void> _open(FileEntry e) async {
-    final file = await _do('Decrypting "${e.name}"…', () => vault.openTemp(path: e.path));
+    if (canRunCode(e.name)) {
+      final ok = await confirm(
+        context,
+        title: 'Open "${visibleName(e.name)}"?',
+        message: 'This file is a program or can start one. It could read, change or delete your files. '
+            'Only open it if you trust whoever put it in the vault.',
+        action: 'Open anyway',
+        destructive: true,
+      );
+      if (!ok || !mounted) return;
+    }
+    final file = await _do('Decrypting "${visibleName(e.name)}"…', () => vault.openTemp(path: e.path));
     if (file == null || !mounted) return;
     _copies.add(_TempCopy(e.path, file, File(file).lastModifiedSync()));
     _watch ??= Timer.periodic(const Duration(seconds: 2), (_) => _checkCopies());
@@ -282,7 +307,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     if (r == null) return;
     c.modified = File(c.file).lastModifiedSync();
     setState(() => _changed.remove(c));
-    if (mounted) showMessage(context, 'Saved changes to "${c.vaultPath.split('/').last}".');
+    if (mounted) showMessage(context, 'Saved changes to "${visibleName(c.vaultPath.split('/').last)}".');
   }
 
   Future<void> _addFiles() async {
@@ -309,7 +334,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     final target = await pickFolder(context, 'Choose where to decrypt', allowDocument: false);
     if (target == null || !mounted) return;
     final path = e?.path ?? '';
-    final label = e == null ? 'vault' : '"${e.name}"';
+    final label = e == null ? 'vault' : '"${visibleName(e.name)}"';
     TransferResult? r;
     try {
       _running++;
@@ -324,7 +349,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
       final ok = await confirm(
         context,
         title: 'Overwrite?',
-        message: 'The target folder already contains "${e?.name ?? widget.name}". Replace it?',
+        message: 'The target folder already contains "${visibleName(e?.name ?? widget.name)}". Replace it?',
         action: 'Overwrite',
         destructive: true,
       );
@@ -346,7 +371,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
         title: const Text('Not everything worked'),
         content: SizedBox(
           width: 520,
-          child: SingleChildScrollView(child: SelectableText('$ok\n\nProblems:\n${r.errors.join('\n')}')),
+          child: SingleChildScrollView(child: SelectableText('$ok\n\nProblems:\n${r.errors.map(visibleName).join('\n')}')),
         ),
         actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK'))],
       ),
@@ -368,7 +393,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   Future<void> _delete(FileEntry e) async {
     final ok = await confirm(
       context,
-      title: 'Delete "${e.name}"?',
+      title: 'Delete "${visibleName(e.name)}"?',
       message: e.isDir
           ? 'The folder and everything in it will be deleted from the vault. This cannot be undone.'
           : 'The file will be deleted from the vault. This cannot be undone.',
@@ -384,7 +409,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
     if (r == null || !mounted) return;
     final lines = [
       '${filesText(r.filesOk)} OK.',
-      if (r.damaged.isNotEmpty) '\nDamaged:\n${r.damaged.join('\n')}',
+      if (r.damaged.isNotEmpty) '\nDamaged:\n${r.damaged.map(visibleName).join('\n')}',
       if (r.orphans > 0) '\n${r.orphans} data blocks that are no longer needed still take up space.',
       if (r.skippedIndexGenerations > 0)
         '\n${r.skippedIndexGenerations} older indexes could not be read (the newest one is OK).',
@@ -486,7 +511,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
               const Icon(Icons.chevron_right, size: 18),
               TextButton(
                 onPressed: i == parts.length - 1 ? null : () => _go(parts.sublist(0, i + 1).join('/')),
-                child: Text(parts[i]),
+                child: Text(visibleName(parts[i])),
               ),
             ],
           ]),
@@ -498,7 +523,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
   Widget _changedBanner(_TempCopy c) {
     return MaterialBanner(
       leading: const Icon(Icons.edit_document),
-      content: Text('"${c.vaultPath.split('/').last}" was edited. The change is not in the vault yet.'),
+      content: Text('"${visibleName(c.vaultPath.split('/').last)}" was edited. The change is not in the vault yet.'),
       actions: [
         TextButton(onPressed: () => setState(() => _changed.remove(c)), child: const Text('Ignore')),
         FilledButton(onPressed: () => _saveCopy(c), child: const Text('Save to vault')),
@@ -541,7 +566,7 @@ class _BrowserScreenState extends State<BrowserScreen> {
         return ListTile(
           leading: Icon(e.isDir ? Icons.folder : _iconFor(e.name),
               color: e.isDir ? Theme.of(context).colorScheme.primary : null),
-          title: Text(e.name),
+          title: Text(visibleName(e.name)),
           subtitle: Text(e.isDir
               ? 'Folder'
               : [formatSize(e.size), if (e.mtime > 0) formatDateTime(fromUnix(e.mtime))].join(' · ')),
