@@ -1,0 +1,104 @@
+name: Android app
+
+# Only runs when started by hand: Actions → "Android app" → "Run workflow".
+on:
+  workflow_dispatch:
+    inputs:
+      appbundle:
+        description: Also build an app bundle (.aab, only needed for the Play Store)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  # Same version as in app/.metadata. When upgrading, change both values together:
+  # https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json
+  FLUTTER_VERSION: 3.50.1
+  FLUTTER_SHA256: 4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install Flutter
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 -o flutter.tar.xz \
+            "https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_${FLUTTER_VERSION}-stable.tar.xz"
+          echo "${FLUTTER_SHA256}  flutter.tar.xz" | sha256sum -c
+          tar xf flutter.tar.xz
+          rm flutter.tar.xz
+          echo "$PWD/flutter/bin" >> "$GITHUB_PATH"
+
+      # app/android/gradle.properties is tuned for a machine with little RAM. The file in the
+      # home directory takes precedence over it.
+      - name: Give Gradle more memory
+        run: |
+          mkdir -p ~/.gradle
+          echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" >> ~/.gradle/gradle.properties
+
+      - name: Prepare signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: signing with a throwaway debug key. To install a later build, the app has to be uninstalled first."
+            exit 0
+          fi
+          base64 -d <<< "$KEYSTORE_BASE64" > "$RUNNER_TEMP/release.jks"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Fetch Dart packages
+        run: flutter pub get --enforce-lockfile
+
+      # The Rust core is compiled along with it by cargokit (for arm64, arm and x86_64).
+      - name: Build
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          BUILD_APPBUNDLE: ${{ inputs.appbundle }}
+        run: |
+          flutter build apk --release
+          if [ "$BUILD_APPBUNDLE" = true ]; then
+            flutter build appbundle --release
+          fi
+
+      - name: Collect files
+        id: collect
+        run: |
+          version=$(sed -n 's/^version: *\([^+ ]*\).*/\1/p' pubspec.yaml)
+          name="mavinator-${version}-${GITHUB_SHA::7}"
+          mkdir dist
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/$name.apk"
+          if [ -f build/app/outputs/bundle/release/app-release.aab ]; then
+            cp build/app/outputs/bundle/release/app-release.aab "dist/$name.aab"
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          {
+            echo '```'
+            (cd dist && ls -lh && sha256sum -- *)
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ steps.collect.outputs.name }}
+          path: app/dist/
+          if-no-files-found: error
+          retention-days: 30

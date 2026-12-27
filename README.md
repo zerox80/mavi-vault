@@ -54,6 +54,25 @@ linux/packaging/install.sh --uninstall        # remove again (vaults are kept)
 
 Requires `rustup` (for cargokit) and, on Linux, the tpm2-tss libraries.
 
+### Android APK
+
+The GitHub workflow [Android app](.github/workflows/android.yml) builds an installable APK. It only
+runs when started by hand: **Actions → Android app → Run workflow**. The APK is then at the bottom
+of the run's page under *Artifacts* (as a zip, kept for 30 days).
+
+Android only installs an update over an existing app if both are signed with the same key. Without
+your own key, every run uses a new throwaway one, and the old app has to be uninstalled first. To
+set up your own, create a key once and keep a backup of it:
+
+```bash
+keytool -genkeypair -keystore release.jks -alias mavinator -keyalg RSA -keysize 4096 -validity 10000
+base64 -w0 release.jks
+```
+
+Then add these repository secrets (Settings → Secrets and variables → Actions):
+`ANDROID_KEYSTORE_BASE64` (output of the second command), `ANDROID_KEYSTORE_PASSWORD`,
+`ANDROID_KEY_ALIAS` (`mavinator`) and `ANDROID_KEY_PASSWORD` (same as the keystore password).
+
 ## Command line
 
 ```bash
