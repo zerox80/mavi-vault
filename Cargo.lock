@@ -1035,6 +1035,7 @@ dependencies = [
  "mavinator-core",
  "mavinator-mount",
  "mavinator-tpm",
+ "tempfile",
  "zeroize",
 ]
 

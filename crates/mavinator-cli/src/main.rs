@@ -385,10 +385,17 @@ fn add_password(v: &mut Vault, label: &str) -> Res<()> {
     Ok(())
 }
 
+/// Text from a vault for display. It can come from someone else, so control characters (which can
+/// make a terminal hide or fake output) and those that reverse the text direction become visible.
+fn shown(s: &str) -> String {
+    let misleading = |c: char| c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    s.replace(misleading, "\u{fffd}")
+}
+
 fn cmd_ls(v: &Vault, path: &str, recursive: bool) -> Res<()> {
     let print = |path: &str, is_dir: bool, size: u64, mtime: u64| {
         let size = if is_dir { "-".to_owned() } else { human_size(size) };
-        println!("{:>10}  {}  {}{}", size, format_time(mtime), path, if is_dir { "/" } else { "" });
+        println!("{:>10}  {}  {}{}", size, format_time(mtime), shown(path), if is_dir { "/" } else { "" });
     };
     if recursive {
         let base = path.trim_matches('/');
@@ -410,22 +417,22 @@ fn cmd_ls(v: &Vault, path: &str, recursive: bool) -> Res<()> {
 
 fn report(r: &transfer::TransferReport, verb: &str) -> Res<()> {
     for s in &r.skipped {
-        eprintln!("skipped (symlink/special file): {s}");
+        eprintln!("skipped (symlink/special file): {}", shown(s));
     }
     for e in &r.errors {
-        eprintln!("Error: {e}");
+        eprintln!("Error: {}", shown(e));
     }
     println!("{} file(s), {} {verb}.", r.files, human_size(r.bytes));
     if r.errors.is_empty() { Ok(()) } else { Err(format!("{} problem(s)", r.errors.len()).into()) }
 }
 
 fn cmd_add(v: &mut Vault, sources: &[PathBuf], to: &str) -> Res<()> {
-    let r = transfer::import(v, sources, to, |p, n| println!("+ {p}  ({})", human_size(n)))?;
+    let r = transfer::import(v, sources, to, |p, n| println!("+ {}  ({})", shown(p), human_size(n)))?;
     report(&r, "encrypted")
 }
 
 fn cmd_get(v: &Vault, path: &str, out: &Path, force: bool) -> Res<()> {
-    let progress = |p: &str, n: u64| println!("- {p}  ({})", human_size(n));
+    let progress = |p: &str, n: u64| println!("- {}  ({})", shown(p), human_size(n));
     let path = path.trim_matches('/');
     let r = if out.is_dir() {
         transfer::export_into(v, path, out, "vault", force, progress)?
@@ -459,7 +466,7 @@ fn cmd_slots(dir: &Path) -> Res<()> {
     let header = Vault::read_header(&*storage_for(dir))?;
     let tpm = if Tpm2::is_present() { Tpm2::open().ok() } else { None };
     let mut own_pin = false;
-    println!("Vault {}  (created {} UTC)", header.vault_id, format_time(header.created));
+    println!("Vault {}  (created {} UTC)", shown(&header.vault_id), format_time(header.created));
     for s in &header.slots {
         let detail = match &s.kind {
             SlotKind::Recovery { .. } => "Recovery key (24 words)".to_owned(),
@@ -479,7 +486,8 @@ fn cmd_slots(dir: &Path) -> Res<()> {
                 format!("Hardware {backend}{}{own}", if *pin { " + PIN" } else { " without PIN" })
             }
         };
-        println!("  {}  {:<28} {}  [{}]", s.id, detail, format_time(s.created), s.label);
+        let line = format!("  {}  {:<28} {}  [{}]", s.id, detail, format_time(s.created), s.label);
+        println!("{}", shown(&line));
     }
     if let (true, Some(t)) = (own_pin, &tpm) {
         warn_weak_tpm(t);
@@ -488,14 +496,14 @@ fn cmd_slots(dir: &Path) -> Res<()> {
 }
 
 fn cmd_verify(v: &mut Vault, gc: bool) -> Res<()> {
-    let r = v.verify(|p| eprint!("\rchecking {p:<60.60}"))?;
+    let r = v.verify(|p| eprint!("\rchecking {:<60.60}", shown(p)))?;
     eprint!("\r{:<70}\r", "");
     println!("{} file(s) OK.", r.files_ok);
     if !r.skipped_index_generations.is_empty() {
         println!("Note: {} newer index version(s) were unreadable (e.g. an interrupted save); the last readable one was used.", r.skipped_index_generations.len());
     }
     for (p, e) in &r.damaged {
-        println!("DAMAGED: {p}: {e}");
+        println!("DAMAGED: {}", shown(&format!("{p}: {e}")));
     }
     if !r.orphan_blobs.is_empty() {
         if gc {
@@ -601,7 +609,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             let _ = io::stdout().flush();
-            eprintln!("Error: {e}");
+            eprintln!("Error: {}", shown(&e.to_string()));
             ExitCode::FAILURE
         }
     }
@@ -624,4 +632,10 @@ mod tests {
         assert_eq!(human_size(1536), "1.5 KiB");
     }
 
+    #[test]
+    fn shows_misleading_characters() {
+        assert_eq!(shown("a\u{1b}[2Jb\r\n"), "a\u{fffd}[2Jb\u{fffd}\u{fffd}");
+        assert_eq!(shown("Invoice\u{202e}fdp.exe"), "Invoice\u{fffd}fdp.exe");
+        assert_eq!(shown("Übersicht – 2026 (שלום) 📄.pdf"), "Übersicht – 2026 (שלום) 📄.pdf");
+    }
 }

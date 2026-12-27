@@ -35,7 +35,11 @@ and folders, manage keys, verify the vault.
   not lock itself. Requires FUSE 3 (`/dev/fuse` and `fusermount3`).
 - Opened files are decrypted into a private working folder in RAM (`$XDG_RUNTIME_DIR`). If you
   edit and save them, the app offers to write the change back into the vault. On lock, the
-  working folder is deleted.
+  working folder is deleted. On Windows, the folder is in `%TEMP%`, i.e. on the drive, so that drive
+  should be encrypted (BitLocker). Windows also does not delete files that a program still has
+  open: the app then says so, and deletes them once they are closed or the next time it starts.
+- Before opening programs, scripts, shortcuts and similar files, the app asks, since a vault can come
+  from someone else.
 - After 10 minutes without interaction, an open vault locks itself.
 - The list of vaults (paths and names only) is stored in
   `~/.local/share/de.mavinator.mavinator/vaults.json`.

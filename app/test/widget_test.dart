@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mavinator/src/names.dart';
 import 'package:mavinator/src/registry.dart';
 import 'package:mavinator/src/ui.dart';
 
@@ -17,6 +18,21 @@ void main() {
     expect(validateName(''), isNotNull);
     expect(validateName('a/b'), isNotNull);
     expect(validateName('..'), isNotNull);
+  });
+
+  test('canRunCode', () {
+    for (final name in ['setup.exe', 'Invoice.pdf.EXE', 'a.lnk', 'a.js', '.bat', 'a.exe ', 'a.{3050F4D8-98B5-11CF-BB82-00AA00BDCE0B}']) {
+      expect(canRunCode(name), isTrue, reason: name);
+    }
+    for (final name in ['Taxes 2025.pdf', 'exe', 'notes.exe.txt', 'Lease.docx', 'photo.jpg', '']) {
+      expect(canRunCode(name), isFalse, reason: name);
+    }
+  });
+
+  test('visibleName', () {
+    expect(visibleName('Invoice\u202efdp.exe'), 'Invoice\ufffdfdp.exe');
+    expect(visibleName('a\nb'), 'a\ufffdb');
+    expect(visibleName('Übersicht – 2026 (שלום) 📄.pdf'), 'Übersicht – 2026 (שלום) 📄.pdf');
   });
 
   test('registry saves, orders and forgets', () async {
