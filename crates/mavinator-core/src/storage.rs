@@ -6,7 +6,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
-use crate::paths;
+use crate::{crypto, paths};
 
 /// A file being written. It only becomes durable after [`StorageFile::commit`];
 /// dropping it without committing removes the partial file.
@@ -181,18 +181,15 @@ impl Storage for FsStorage {
         let p = self.path(path)?;
         let dir = p.parent().map(Path::to_path_buf).unwrap_or_else(|| self.root.clone());
         fs::create_dir_all(&dir)?;
-        let tmp_name = format!(
-            ".{}.tmp-{}",
-            p.file_name().and_then(|n| n.to_str()).unwrap_or("file"),
-            std::process::id()
-        );
-        let tmp = dir.join(tmp_name);
-        {
-            let mut f = OpenOptions::new().write(true).create(true).truncate(true).open(&tmp)?;
-            f.write_all(data)?;
-            f.sync_all()?;
-        }
-        if let Err(e) = fs::rename(&tmp, &p) {
+        // Someone else may be able to write to this folder. `create_new` never opens what is already
+        // there, such as a link to another file, and nobody can block a random name in advance.
+        let id: [u8; 8] = crypto::random().map_err(io::Error::other)?;
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+        let tmp = dir.join(format!(".{name}.tmp-{}", hex::encode(id)));
+        let mut f = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        let written = f.write_all(data).and_then(|()| f.sync_all());
+        drop(f);
+        if let Err(e) = written.and_then(|()| fs::rename(&tmp, &p)) {
             let _ = fs::remove_file(&tmp);
             return Err(e);
         }
@@ -280,5 +277,30 @@ mod tests {
         s.replace("vault.json", b"1").unwrap();
         link_dir(&root, &dir.path().join("link"));
         assert_eq!(FsStorage::new(dir.path().join("link")).read("vault.json").unwrap(), b"1");
+    }
+
+    #[test]
+    fn replace_does_not_write_through_planted_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("vault");
+        fs::create_dir(&root).unwrap();
+        let outside = dir.path().join("outside");
+        fs::write(&outside, b"keep").unwrap();
+        // The temporary file used to have this name. A hard link works like a symlink here, but
+        // needs no privileges on Windows.
+        let planted = format!(".vault.json.tmp-{}", std::process::id());
+        fs::hard_link(&outside, root.join(&planted)).unwrap();
+
+        let s = FsStorage::new(&root);
+        s.replace("vault.json", b"1").unwrap();
+        s.replace("vault.json", b"2").unwrap();
+        assert_eq!(s.read("vault.json").unwrap(), b"2");
+        assert_eq!(fs::read(&outside).unwrap(), b"keep");
+        assert_eq!(s.list("").unwrap(), [planted.as_str(), "vault.json"]);
+
+        // A failed attempt leaves no temporary file behind.
+        fs::create_dir_all(root.join("dir/sub")).unwrap();
+        assert!(s.replace("dir", b"1").is_err());
+        assert_eq!(s.list("").unwrap(), [planted.as_str(), "dir", "vault.json"]);
     }
 }

@@ -303,6 +303,23 @@ fn export_stays_inside_the_target_folder() {
     assert!(matches!(export("", ".."), Err(Error::InvalidPath(_))));
 }
 
+#[test]
+fn export_does_not_write_through_planted_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut v, _rk) = Vault::create(storage(&dir)).unwrap();
+    v.write_file("f", &mut &b"plaintext"[..], None).unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let (outside, target) = (out.path().join("outside"), out.path().join("f"));
+    fs::write(&outside, b"keep").unwrap();
+    // Works like a symlink here, but needs no privileges on Windows.
+    fs::hard_link(&outside, out.path().join(".f.mavinator-part")).unwrap();
+
+    transfer::export_file(&v, "f", &target, false).unwrap();
+    assert_eq!(fs::read(&target).unwrap(), b"plaintext");
+    assert_eq!(fs::read(&outside).unwrap(), b"keep");
+    assert_eq!(walkdir_count(out.path()), 2);
+}
+
 fn walkdir_count(p: &std::path::Path) -> usize {
     let mut n = 0;
     for e in fs::read_dir(p).unwrap() {
